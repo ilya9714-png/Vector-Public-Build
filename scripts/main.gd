@@ -15,6 +15,7 @@ const SETTINGS_RECT := Rect2(150.0, 745.0, 420.0, 82.0)
 const SETTINGS_HIT_RECT := Rect2(120.0, 725.0, 480.0, 122.0)
 const SOUND_RECT := Rect2(150.0, 500.0, 420.0, 82.0)
 const SOUND_SWITCH_RECT := Rect2(455.0, 522.0, 82.0, 38.0)
+const SOUND_SWITCH_HIT_RECT := Rect2(420.0, 475.0, 160.0, 132.0)
 const SKIN_CORE_RECT := Rect2(18.0, 780.0, 158.0, 88.0)
 const SKIN_ROCKET_RECT := Rect2(194.0, 780.0, 158.0, 88.0)
 const SKIN_CAR_RECT := Rect2(370.0, 780.0, 158.0, 88.0)
@@ -693,7 +694,7 @@ func _end_game() -> void:
 func _input_local_position(screen_position: Vector2) -> Vector2:
 	# InputEvent positions are viewport coordinates. Convert them through the
 	# viewport canvas transform into the 720x1280 logical canvas used by hitboxes.
-	return get_viewport().get_canvas_transform().affine_inverse() * screen_position
+	return get_global_transform_with_canvas().affine_inverse() * screen_position
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -790,11 +791,12 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		if SOUND_RECT.grow(60.0).has_point(position):
+		# Handle the switch hit target before the other settings controls.
+		if SOUND_SWITCH_HIT_RECT.has_point(position) or SOUND_RECT.grow(24.0).has_point(position):
 			_set_sound_enabled(not sound_enabled)
-			print("VECTOR_SOUND_SETTING=", sound_enabled)
-			if sound_enabled:
-				_play_pickup_sound()
+			print("VECTOR_SOUND_SETTING_TAPPED=", sound_enabled, " POSITION=", position)
+			queue_redraw()
+			return
 		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
 			player_skin = 0
 		elif SKIN_ROCKET_RECT.grow(12.0).has_point(position):
