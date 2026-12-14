@@ -755,7 +755,11 @@ func _draw_player() -> void:
 			draw_circle(player + Vector2(-12, 19), 4.0, Color(1.0, 0.9, 0.35))
 			draw_circle(player + Vector2(12, 19), 4.0, Color(1.0, 0.9, 0.35))
 		3: # Compact flying saucer.
-			draw_ellipse(player, Vector2(29, 13), Color(0.72, 0.42, 1.0))
+			var saucer := PackedVector2Array()
+			for segment in range(24):
+				var angle := TAU * float(segment) / 24.0
+				saucer.append(player + Vector2(cos(angle) * 29.0, sin(angle) * 13.0))
+			draw_colored_polygon(saucer, Color(0.72, 0.42, 1.0))
 			draw_arc(player + Vector2(0, -7), 17.0, PI, TAU, 32, Color(0.75, 0.95, 1.0), 5.0)
 			for light_x in [-14.0, 0.0, 14.0]:
 				draw_circle(player + Vector2(light_x, 7), 3.0, Color(1.0, 0.9, 0.42))
