@@ -693,9 +693,9 @@ func _draw_menu() -> void:
 	draw_circle(Vector2(W * 0.5, 565), 25.0, ENERGY_COLOR)
 	_draw_button(PLAY_RECT, ui_text("PLAY"))
 	_draw_button(SETTINGS_RECT, ui_text("SETTINGS"))
-	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 855), 25, Color(0.85, 0.9, 1.0), true)
-	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 905), 18, Color(0.58, 0.68, 0.8), true)
-	_draw_text(ui_text("HOWTO"), Vector2(0, 1030), 18, Color(0.58, 0.68, 0.8), true)
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 925), 25, Color(0.85, 0.9, 1.0), true)
+	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 975), 18, Color(0.58, 0.68, 0.8), true)
+	_draw_text(ui_text("HOWTO"), Vector2(0, 1080), 18, Color(0.58, 0.68, 0.8), true)
 
 func _draw_settings() -> void:
 	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.55, 0.9, 1.0), true)
