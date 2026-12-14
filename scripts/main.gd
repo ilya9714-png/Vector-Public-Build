@@ -12,6 +12,7 @@ const RESUME_RECT := Rect2(150.0, 620.0, 420.0, 88.0)
 const RESTART_RECT := Rect2(150.0, 730.0, 420.0, 82.0)
 const HOME_RECT := Rect2(150.0, 840.0, 420.0, 76.0)
 const SETTINGS_RECT := Rect2(150.0, 810.0, 420.0, 82.0)
+const SETTINGS_HIT_RECT := Rect2(105.0, 775.0, 510.0, 150.0)
 const SOUND_RECT := Rect2(150.0, 590.0, 420.0, 82.0)
 const THEME_RECT := Rect2(150.0, 700.0, 420.0, 82.0)
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
@@ -223,7 +224,7 @@ func _process(delta: float) -> void:
 		else:
 			laser_debris[i] = fragment
 
-	# Difficulty rises every 500 points; existing and newly spawned hazards speed up together.
+	# Difficulty rises every 600 points; existing and newly spawned hazards speed up together.
 	var difficulty_multiplier := _difficulty_multiplier()
 	# Move hazards first. Shards retain their base velocity while movement scales with difficulty.
 	for i in range(hazards.size() - 1, -1, -1):
@@ -428,21 +429,8 @@ func _player_hits_hazard(hazard: Dictionary) -> bool:
 	var p: Vector2 = hazard.position
 	var size: Vector2 = hazard.size
 	var shape: String = hazard.shape
-	if shape == "triangle":
-		var triangle := PackedVector2Array([
-			p + Vector2(0.0, -size.y * 0.5),
-			p + Vector2(size.x * 0.5, size.y * 0.5),
-			p + Vector2(-size.x * 0.5, size.y * 0.5)
-		])
-		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, triangle)
-	if shape == "shard":
-		var diamond := PackedVector2Array([
-			p + Vector2(0.0, -size.y * 0.5),
-			p + Vector2(size.x * 0.5, 0.0),
-			p + Vector2(0.0, size.y * 0.5),
-			p + Vector2(-size.x * 0.5, 0.0)
-		])
-		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, diamond)
+	if shape == "triangle" or shape == "shard":
+		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, _hazard_polygon(p, size, shape, int(score / 300) % 4))
 	return _circle_rect_hit(player, PLAYER_RADIUS + 5.0, p, size + Vector2(2.0, 2.0))
 
 func _circle_polygon_hit(circle: Vector2, radius: float, polygon: PackedVector2Array) -> bool:
@@ -464,7 +452,7 @@ func _circle_rect_hit(circle: Vector2, radius: float, rect_center: Vector2, rect
 	return circle.distance_squared_to(nearest) <= radius * radius
 
 func _difficulty_multiplier() -> float:
-	var level := int(score / 500)
+	var level := int(score / 600)
 	return minf(1.0 + float(level) * 0.12, 2.2)
 
 func _current_hazard_color() -> Color:
@@ -475,18 +463,20 @@ func _current_hazard_color() -> Color:
 		Color(0.12, 0.88, 0.62), # emerald
 		Color(0.20, 0.62, 1.0) # electric blue
 	]
-	var palette_index := int(score / 500) % palettes.size()
+	var palette_index := int(score / 300) % palettes.size()
 	return palettes[palette_index]
 
 func _end_game() -> void:
 	game_state = "game_over"
 	dragging = false
+	active_touch_id = -1
 	recent_scores.push_front(score)
 	if recent_scores.size() > 5:
 		recent_scores.resize(5)
 	if score > best:
 		best = score
 	_save_stats()
+	queue_redraw()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -541,7 +531,7 @@ func _handle_press(position: Vector2) -> void:
 	if game_state == "menu":
 		if PLAY_RECT.has_point(position):
 			_start_game()
-		elif SETTINGS_RECT.has_point(position):
+		elif SETTINGS_HIT_RECT.has_point(position):
 			game_state = "settings"
 		queue_redraw()
 		return
@@ -634,18 +624,16 @@ func _draw_background() -> void:
 
 func _draw_hazard(h: Dictionary) -> void:
 	var hazard_color := _current_hazard_color()
-	var level_shape := int(score / 500) % 4
+	var level_shape := int(score / 300) % 4
 	var p: Vector2 = h.position
 	var s: Vector2 = h.size
 	var kind: String = h.shape
-	if kind == "triangle":
-		var points := PackedVector2Array([p + Vector2(0, -s.y * 0.5), p + Vector2(s.x * 0.5, s.y * 0.5), p + Vector2(-s.x * 0.5, s.y * 0.5)])
+	if kind == "triangle" or kind == "shard":
+		var points := _hazard_polygon(p, s, kind, level_shape)
+		var outline := points.duplicate()
+		outline.append(points[0])
 		draw_colored_polygon(points, hazard_color)
-		draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[0]]), hazard_color.lightened(0.35), 3.0)
-	elif kind == "shard":
-		var points := PackedVector2Array([p + Vector2(0, -s.y * 0.5), p + Vector2(s.x * 0.5, 0), p + Vector2(0, s.y * 0.5), p + Vector2(-s.x * 0.5, 0)])
-		draw_colored_polygon(points, hazard_color)
-		draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), hazard_color.lightened(0.35), 2.0)
+		draw_polyline(outline, hazard_color.lightened(0.35), 3.0)
 	else:
 		if level_shape == 0:
 			draw_rect(Rect2(p - s * 0.5, s), hazard_color, true)
@@ -663,6 +651,33 @@ func _draw_hazard(h: Dictionary) -> void:
 			draw_colored_polygon(pts, hazard_color)
 			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[0]]), hazard_color.lightened(0.35), 3.0)
 
+func _hazard_polygon(p: Vector2, s: Vector2, kind: String, theme_index: int) -> PackedVector2Array:
+	# Every 300-point theme changes the silhouette of triangles AND diamonds.
+	var points := PackedVector2Array()
+	if kind == "triangle":
+		match theme_index:
+			0:
+				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)])
+			1:
+				points = PackedVector2Array([Vector2(-0.5, -0.35), Vector2(0.5, -0.35), Vector2(0, 0.5)])
+			2:
+				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, -0.15), Vector2(0.3, 0.5), Vector2(-0.3, 0.5), Vector2(-0.5, -0.15)])
+			_:
+				points = PackedVector2Array([Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.15), Vector2(0, 0.5), Vector2(-0.5, 0.15)])
+	else:
+		match theme_index:
+			0:
+				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, 0), Vector2(0, 0.5), Vector2(-0.5, 0)])
+			1:
+				points = PackedVector2Array([Vector2(-0.38, -0.5), Vector2(0.38, -0.5), Vector2(0.5, 0.25), Vector2(0, 0.5), Vector2(-0.5, 0.25)])
+			2:
+				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, -0.25), Vector2(0.38, 0.38), Vector2(0, 0.5), Vector2(-0.38, 0.38), Vector2(-0.5, -0.25)])
+			_:
+				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, -0.1), Vector2(0.25, 0.5), Vector2(-0.25, 0.5), Vector2(-0.5, -0.1)])
+	for i in range(points.size()):
+		points[i] = p + Vector2(points[i].x * s.x, points[i].y * s.y)
+	return points
+
 func _draw_player() -> void:
 	draw_circle(player, 39.0, CORE_GLOW)
 	draw_circle(player, PLAYER_RADIUS, CORE_COLOR)
@@ -673,7 +688,7 @@ func _draw_hud() -> void:
 	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
 	_draw_text(ui_text("SCORE") + "  " + str(score), Vector2(36, 112), 27, Color.WHITE)
 	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.58, 0.68, 0.8))
-	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 500) + 1), Vector2(36, 184), 17, Color(0.72, 0.82, 0.96))
+	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 600) + 1), Vector2(36, 184), 17, Color(0.72, 0.82, 0.96))
 	if combo > 1:
 		# Anchor the changing-width label to the screen center so x2…x5 never drift.
 		var combo_label := "COMBO x" + str(mini(combo, 5))
