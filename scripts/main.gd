@@ -986,7 +986,7 @@ func _draw_shop() -> void:
 	var names := [ui_text("SKIN_VIOLET"), ui_text("SKIN_GOLD"), ui_text("SKIN_MATRIX")]
 	var prices := [100, 200, 300]
 	for i in range(3):
-		var rect := SHOP_ITEM_RECTS[i]
+		var rect: Rect2 = SHOP_ITEM_RECTS[i]
 		var skin_id := i + 4
 		var owned := unlocked_skins.has(skin_id)
 		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96), true)
