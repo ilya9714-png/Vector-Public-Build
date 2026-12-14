@@ -691,6 +691,30 @@ func _handle_press(position: Vector2) -> void:
 			print("VECTOR_SETTINGS_OPENED")
 		elif PLAY_RECT.has_point(position):
 			_start_game()
+		elif MISSIONS_RECT.has_point(position):
+			game_state = "missions"
+		elif SHOP_RECT.has_point(position):
+			game_state = "shop"
+		queue_redraw()
+		return
+	if game_state == "missions":
+		for i in range(3):
+			if MISSION_CLAIM_RECTS[i].has_point(position):
+				_claim_mission(i)
+				queue_redraw()
+				return
+		if MISSION_HOME_RECT.grow(18.0).has_point(position):
+			game_state = "menu"
+		queue_redraw()
+		return
+	if game_state == "shop":
+		for i in range(3):
+			if SHOP_ITEM_RECTS[i].has_point(position):
+				_buy_skin(i + 4)
+				queue_redraw()
+				return
+		if SHOP_HOME_RECT.grow(18.0).has_point(position):
+			game_state = "menu"
 		queue_redraw()
 		return
 	if game_state == "settings":
@@ -742,6 +766,12 @@ func _handle_press(position: Vector2) -> void:
 
 func _draw() -> void:
 	_draw_background()
+	if game_state == "missions":
+		_draw_missions()
+		return
+	if game_state == "shop":
+		_draw_shop()
+		return
 	if game_state == "menu":
 		_draw_menu()
 		return
@@ -913,9 +943,75 @@ func _draw_menu() -> void:
 	draw_circle(Vector2(W * 0.5, 565), 25.0, ENERGY_COLOR)
 	_draw_button(PLAY_RECT, ui_text("PLAY"))
 	_draw_button(SETTINGS_RECT, ui_text("SETTINGS"))
-	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 975), 25, Color(0.85, 0.9, 1.0), true)
-	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 1022), 18, Color(0.58, 0.68, 0.8), true)
-	_draw_text(ui_text("HOWTO"), Vector2(0, 1100), 18, Color(0.58, 0.68, 0.8), true)
+	_draw_button(MISSIONS_RECT, ui_text("MISSIONS"))
+	_draw_button(SHOP_RECT, ui_text("SHOP"))
+	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 1038), 22, Color(0.35, 0.9, 1.0), true)
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 1080), 22, Color(0.85, 0.9, 1.0), true)
+	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 1120), 17, Color(0.58, 0.68, 0.8), true)
+	_draw_text(ui_text("HOWTO"), Vector2(0, 1190), 16, Color(0.58, 0.68, 0.8), true)
+
+func _draw_missions() -> void:
+	_draw_text(ui_text("MISSIONS"), Vector2(0, 365), 46, Color(0.55, 0.9, 1.0), true)
+	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 420), 22, Color(0.35, 0.9, 1.0), true)
+	var titles := [ui_text("MISSION_SCORE"), ui_text("MISSION_ENERGY"), ui_text("MISSION_LASER")]
+	var goals := [300, 10, 8]
+	var rewards := [50, 75, 100]
+	for i in range(3):
+		var rect := Rect2(42.0, 480.0 + float(i) * 140.0, 636.0, 112.0)
+		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96), true)
+		draw_rect(rect, Color(0.22, 0.75, 0.95, 0.85), false, 2.0)
+		_draw_text(titles[i], rect.position + Vector2(18, 35), 19, Color.WHITE)
+		_draw_text(str(mini(mission_progress[i], goals[i])) + " / " + str(goals[i]) + "     +" + str(rewards[i]) + " ◆", rect.position + Vector2(18, 76), 18, Color(0.4, 0.9, 1.0))
+		var status := ui_text("CLAIM") if mission_progress[i] >= goals[i] and not mission_claimed[i] else (ui_text("CLAIMED") if mission_claimed[i] else ui_text("IN_PROGRESS"))
+		_draw_button(MISSION_CLAIM_RECTS[i], status)
+	_draw_button(MISSION_HOME_RECT, ui_text("HOME"))
+
+func _draw_shop() -> void:
+	_draw_text(ui_text("SHOP"), Vector2(0, 365), 46, Color(0.55, 0.9, 1.0), true)
+	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 420), 22, Color(0.35, 0.9, 1.0), true)
+	var names := [ui_text("SKIN_VIOLET"), ui_text("SKIN_GOLD"), ui_text("SKIN_MATRIX")]
+	var prices := [100, 200, 300]
+	for i in range(3):
+		var rect := SHOP_ITEM_RECTS[i]
+		var skin_id := i + 4
+		var owned := unlocked_skins.has(skin_id)
+		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96), true)
+		draw_rect(rect, Color(0.22, 0.75, 0.95, 0.85), false, 2.0)
+		_draw_text(names[i], rect.position + Vector2(22, 44), 23, Color.WHITE)
+		_draw_text(ui_text("OWNED") if owned else str(prices[i]) + " ◆", rect.position + Vector2(22, 82), 18, Color(0.4, 0.9, 1.0))
+		_draw_text(ui_text("EQUIPPED") if player_skin == skin_id else (ui_text("UNLOCKED") if owned else ui_text("BUY")), rect.position + Vector2(420, 66), 18, Color(0.85, 0.65, 1.0))
+	_draw_button(SHOP_HOME_RECT, ui_text("HOME"))
+
+func _update_mission_progress(index: int, value: int) -> void:
+	if index < 0 or index >= 3 or mission_claimed[index]:
+		return
+	mission_progress[index] = maxi(mission_progress[index], value)
+	_save_stats()
+
+func _claim_mission(index: int) -> void:
+	var goals := [300, 10, 8]
+	var rewards := [50, 75, 100]
+	if index < 0 or index >= 3:
+		return
+	if mission_claimed[index] or mission_progress[index] < goals[index]:
+		return
+	mission_claimed[index] = true
+	coins += rewards[index]
+	_save_stats()
+	print("VECTOR_MISSION_REWARD=", rewards[index])
+
+func _buy_skin(skin_id: int) -> void:
+	var prices := {4: 100, 5: 200, 6: 300}
+	if not prices.has(skin_id) or unlocked_skins.has(skin_id):
+		return
+	var price := int(prices[skin_id])
+	if coins < price:
+		return
+	coins -= price
+	unlocked_skins.append(skin_id)
+	player_skin = skin_id
+	_save_stats()
+	print("VECTOR_SKIN_UNLOCKED=", skin_id)
 
 func _draw_settings() -> void:
 	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.10, 0.48, 0.70) if not dark_theme else Color(0.55, 0.9, 1.0), true)
@@ -985,7 +1081,7 @@ func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered :
 
 func ui_text(key: String) -> String:
 	var strings := {
-		"en": {"SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME", "SKIN":"PLAYER SKIN"},
-		"ru": {"SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
+		"en": {"MISSIONS":"MISSIONS", "SHOP":"SKIN SHOP", "WALLET":"CRYSTALS", "CLAIM":"CLAIM", "CLAIMED":"CLAIMED", "IN_PROGRESS":"IN PROGRESS", "BUY":"BUY", "OWNED":"OWNED", "EQUIPPED":"EQUIPPED", "UNLOCKED":"UNLOCKED", "MISSION_SCORE":"Survive and reach 300 points", "MISSION_ENERGY":"Collect 10 energy orbs", "MISSION_LASER":"Destroy 8 obstacles with laser", "SKIN_VIOLET":"Violet crystal", "SKIN_GOLD":"Golden comet", "SKIN_MATRIX":"Matrix pulse", "SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME", "SKIN":"PLAYER SKIN"},
+		"ru": {"MISSIONS":"МИССИИ", "SHOP":"МАГАЗИН СКИНОВ", "WALLET":"КРИСТАЛЛЫ", "CLAIM":"ЗАБРАТЬ", "CLAIMED":"ПОЛУЧЕНО", "IN_PROGRESS":"В ПРОЦЕССЕ", "BUY":"КУПИТЬ", "OWNED":"КУПЛЕНО", "EQUIPPED":"ВЫБРАНО", "UNLOCKED":"ОТКРЫТО", "MISSION_SCORE":"Набери 300 очков за забег", "MISSION_ENERGY":"Собери 10 энергетических сфер", "MISSION_LASER":"Уничтожь лазером 8 препятствий", "SKIN_VIOLET":"Фиолетовый кристалл", "SKIN_GOLD":"Золотая комета", "SKIN_MATRIX":"Матричный импульс", "SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
 	}
 	return strings[language].get(key, key)
