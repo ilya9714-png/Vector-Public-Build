@@ -236,6 +236,8 @@ func _process(delta: float) -> void:
 		else:
 			h.position.y += float(h.speed) * delta * difficulty_multiplier
 		hazards[i] = h
+	if laser_flash > 0.0:
+		_clear_laser_path()
 	_resolve_shard_collisions()
 	for i in range(hazards.size() - 1, -1, -1):
 		var h: Dictionary = hazards[i]
@@ -331,19 +333,23 @@ func _spawn_super_orb() -> void:
 	})
 
 func _fire_super_laser() -> void:
-	# The super orb clears every obstacle ahead of the player, across the playfield.
-	laser_flash = 0.32
+	# Keep the beam active for five seconds; it continuously burns anything entering its corridor.
+	laser_flash = 5.0
+	_clear_laser_path()
+	queue_redraw()
+
+func _clear_laser_path() -> void:
 	var cleared := 0
 	for i in range(hazards.size() - 1, -1, -1):
 		var hazard: Dictionary = hazards[i]
+		# The beam travels forward (up-screen) from the player and clears its full width.
 		if float(hazard.position.y) >= player.y:
 			continue
-		cleared += 1
 		var center: Vector2 = hazard.position
 		var half: Vector2 = hazard.size * 0.5
-		# Forward is toward the top of the screen: burn only obstacles in the beam corridor.
 		if absf(center.x - player.x) > LASER_WIDTH * 0.5 + half.x:
 			continue
+		cleared += 1
 		var shard_count := 6
 		for piece in range(shard_count):
 			var angle := TAU * float(piece) / float(shard_count) + randf_range(-0.22, 0.22)
@@ -361,8 +367,7 @@ func _fire_super_laser() -> void:
 		score += cleared * 10
 		combo = mini(combo + cleared, 5)
 		combo_timer = 4.0
-	print("VECTOR_SUPER_LASER_CLEARED=", cleared)
-	queue_redraw()
+		print("VECTOR_SUPER_LASER_CLEARED=", cleared)
 
 func _resolve_shard_collisions() -> void:
 	for i in range(hazards.size()):
