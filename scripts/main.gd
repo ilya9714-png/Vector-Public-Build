@@ -13,12 +13,12 @@ const RESTART_RECT := Rect2(150.0, 730.0, 420.0, 82.0)
 const HOME_RECT := Rect2(150.0, 930.0, 420.0, 82.0)
 const SETTINGS_RECT := Rect2(150.0, 820.0, 420.0, 100.0)
 const SETTINGS_HIT_RECT := Rect2(120.0, 800.0, 480.0, 140.0)
-const SOUND_RECT := Rect2(150.0, 555.0, 420.0, 82.0)
-const THEME_RECT := Rect2(150.0, 665.0, 420.0, 82.0)
-const SKIN_CORE_RECT := Rect2(60.0, 755.0, 290.0, 68.0)
-const SKIN_ROCKET_RECT := Rect2(370.0, 755.0, 290.0, 68.0)
-const SKIN_CAR_RECT := Rect2(60.0, 835.0, 290.0, 68.0)
-const SKIN_UFO_RECT := Rect2(370.0, 835.0, 290.0, 68.0)
+const SOUND_RECT := Rect2(150.0, 500.0, 420.0, 82.0)
+const THEME_RECT := Rect2(150.0, 615.0, 420.0, 82.0)
+const SKIN_CORE_RECT := Rect2(18.0, 780.0, 158.0, 88.0)
+const SKIN_ROCKET_RECT := Rect2(194.0, 780.0, 158.0, 88.0)
+const SKIN_CAR_RECT := Rect2(370.0, 780.0, 158.0, 88.0)
+const SKIN_UFO_RECT := Rect2(546.0, 780.0, 158.0, 88.0)
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
 const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
 
@@ -47,6 +47,8 @@ var pickup_sound: AudioStreamWAV
 var pickup_player: AudioStreamPlayer
 var laser_sound: AudioStreamWAV
 var laser_player: AudioStreamPlayer
+var destruction_sound: AudioStreamWAV
+var destruction_player: AudioStreamPlayer
 var music_player: AudioStreamPlayer
 var player_skin := 0
 var sound_enabled := true
@@ -69,6 +71,12 @@ func _ready() -> void:
 	laser_player.volume_db = -2.0
 	laser_player.stream = laser_sound
 	add_child(laser_player)
+	destruction_sound = _build_destruction_sound()
+	destruction_player = AudioStreamPlayer.new()
+	destruction_player.name = "LaserImpactSound"
+	destruction_player.volume_db = -4.0
+	destruction_player.stream = destruction_sound
+	add_child(destruction_player)
 	queue_redraw()
 
 func _start_background_music() -> void:
@@ -192,6 +200,48 @@ func _play_laser_sound() -> void:
 		return
 	laser_player.stop()
 	laser_player.play()
+
+func _build_destruction_sound() -> AudioStreamWAV:
+	# Punchy impact followed by metallic, glass-like fragments scattering.
+	const SAMPLE_RATE := 22050
+	const DURATION := 0.46
+	var count := int(SAMPLE_RATE * DURATION)
+	var samples := PackedByteArray()
+	samples.resize(count * 2)
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var progress := t / DURATION
+		var thump := sin(TAU * (118.0 - 45.0 * progress) * t) * exp(-t * 20.0) * 0.58
+		var burst_env := exp(-maxf(0.0, t - 0.035) * 9.0) * clampf(t * 40.0, 0.0, 1.0)
+		var noise := randf_range(-1.0, 1.0) * burst_env * 0.48
+		var shard_freq := 1450.0 + 850.0 * sin(TAU * 4.0 * t)
+		var shards := (sin(TAU * shard_freq * t) * 0.6 + sin(TAU * 2470.0 * t) * 0.25) * exp(-maxf(0.0, t - 0.055) * 12.0)
+		var value := thump + noise + shards * 0.22
+		samples.encode_s16(i * 2, int(clampf(value, -0.95, 0.95) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = samples
+	return stream
+
+func _play_destruction_sound() -> void:
+	if not sound_enabled or destruction_player == null:
+		return
+	destruction_player.stop()
+	destruction_player.play()
+
+func _set_sound_enabled(enabled: bool) -> void:
+	sound_enabled = enabled
+	if music_player != null:
+		music_player.stream_paused = not enabled
+	if not enabled:
+		if pickup_player != null:
+			pickup_player.stop()
+		if laser_player != null:
+			laser_player.stop()
+		if destruction_player != null:
+			destruction_player.stop()
 
 func _load_stats() -> void:
 	var cfg := ConfigFile.new()
@@ -420,6 +470,7 @@ func _clear_laser_path() -> void:
 		score += cleared * 10
 		combo = mini(combo + cleared, 5)
 		combo_timer = 4.0
+		_play_destruction_sound()
 		print("VECTOR_SUPER_LASER_CLEARED=", cleared)
 
 func _resolve_shard_collisions() -> void:
@@ -596,16 +647,9 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		if SOUND_RECT.grow(28.0).has_point(position):
-			sound_enabled = not sound_enabled
-			if music_player != null:
-				music_player.stream_paused = not sound_enabled
-			if not sound_enabled:
-				if pickup_player != null:
-					pickup_player.stop()
-				if laser_player != null:
-					laser_player.stop()
-		elif THEME_RECT.grow(28.0).has_point(position):
+		if SOUND_RECT.grow(10.0).has_point(position):
+			_set_sound_enabled(not sound_enabled)
+		elif THEME_RECT.grow(10.0).has_point(position):
 			dark_theme = not dark_theme
 		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
 			player_skin = 0
@@ -823,10 +867,10 @@ func _draw_menu() -> void:
 	_draw_text(ui_text("HOWTO"), Vector2(0, 1100), 18, Color(0.58, 0.68, 0.8), true)
 
 func _draw_settings() -> void:
-	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.55, 0.9, 1.0), true)
+	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.10, 0.48, 0.70) if not dark_theme else Color(0.55, 0.9, 1.0), true)
 	_draw_button(SOUND_RECT, ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF"))
 	_draw_button(THEME_RECT, ui_text("DARK_THEME") if dark_theme else ui_text("LIGHT_THEME"))
-	_draw_text(ui_text("SKIN"), Vector2(0, 748), 20, Color(0.65, 0.78, 0.92), true)
+	_draw_text(ui_text("SKIN"), Vector2(0, 752), 22, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.65, 0.78, 0.92), true)
 	_draw_skin_option(SKIN_CORE_RECT, _skin_name_at(0), 0)
 	_draw_skin_option(SKIN_ROCKET_RECT, _skin_name_at(1), 1)
 	_draw_skin_option(SKIN_CAR_RECT, _skin_name_at(2), 2)
@@ -839,11 +883,12 @@ func _skin_name_at(index: int) -> String:
 
 func _draw_skin_option(rect: Rect2, label: String, skin_index: int) -> void:
 	var selected := player_skin == skin_index
-	var fill := Color(0.12, 0.34, 0.48, 0.98) if selected else Color(0.08, 0.16, 0.27, 0.96)
-	var outline := Color(0.25, 0.95, 1.0, 1.0) if selected else Color(0.24, 0.43, 0.58, 0.85)
-	draw_rect(rect, fill, true)
+	var outline := (Color(0.25, 0.95, 1.0, 1.0) if dark_theme else Color(0.04, 0.30, 0.52, 1.0)) if selected else (Color(0.24, 0.43, 0.58, 0.85) if dark_theme else Color(0.35, 0.52, 0.66, 0.85))
+	var fill_color := (Color(0.12, 0.34, 0.48, 0.98) if dark_theme else Color(0.55, 0.78, 0.93, 1.0)) if selected else (Color(0.08, 0.16, 0.27, 0.96) if dark_theme else Color(0.82, 0.90, 0.97, 0.98))
+	var text_color := (Color.WHITE if dark_theme else Color(0.02, 0.10, 0.18)) if selected else (Color(0.72, 0.82, 0.92) if dark_theme else Color(0.12, 0.24, 0.36))
+	draw_rect(rect, fill_color, true)
 	draw_rect(rect, outline, false, 3.0 if selected else 2.0)
-	_draw_text(label, rect.position + Vector2(0, rect.size.y * 0.64), 21, Color.WHITE if selected else Color(0.72, 0.82, 0.92), true, rect.position.x, rect.size.x)
+	_draw_text(label, rect.position + Vector2(0, rect.size.y * 0.64), 18, text_color, true, rect.position.x, rect.size.x)
 
 func _skin_name() -> String:
 	return _skin_name_at(player_skin)
@@ -867,9 +912,12 @@ func _draw_overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.005, 0.01, 0.025, 0.84), true)
 
 func _draw_button(rect: Rect2, label: String) -> void:
-	draw_rect(rect, Color(0.10, 0.25, 0.38, 0.96), true)
-	draw_rect(rect, Color(0.25, 0.85, 1.0, 0.9), false, 3.0)
-	_draw_text(label, rect.position + Vector2(0, rect.size.y * 0.62), 27, Color.WHITE, true, rect.position.x, rect.size.x)
+	var fill := Color(0.10, 0.25, 0.38, 0.96) if dark_theme else Color(0.78, 0.88, 0.97, 0.98)
+	var outline := Color(0.25, 0.85, 1.0, 0.9) if dark_theme else Color(0.08, 0.38, 0.62, 0.95)
+	var text_color := Color.WHITE if dark_theme else Color(0.035, 0.09, 0.16)
+	draw_rect(rect, fill, true)
+	draw_rect(rect, outline, false, 3.0)
+	_draw_text(label, rect.position + Vector2(0, rect.size.y * 0.62), 27, text_color, true, rect.position.x, rect.size.x)
 
 func _recent_text() -> String:
 	if recent_scores.is_empty():
