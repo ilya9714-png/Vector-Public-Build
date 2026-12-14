@@ -10,11 +10,12 @@ const PAUSE_RECT := Rect2(548.0, 24.0, 148.0, 92.0)
 const PLAY_RECT := Rect2(150.0, 690.0, 420.0, 100.0)
 const RESUME_RECT := Rect2(150.0, 620.0, 420.0, 88.0)
 const RESTART_RECT := Rect2(150.0, 730.0, 420.0, 82.0)
-const HOME_RECT := Rect2(150.0, 840.0, 420.0, 76.0)
-const SETTINGS_RECT := Rect2(150.0, 810.0, 420.0, 82.0)
-const SETTINGS_HIT_RECT := Rect2(105.0, 775.0, 510.0, 150.0)
-const SOUND_RECT := Rect2(150.0, 590.0, 420.0, 82.0)
-const THEME_RECT := Rect2(150.0, 700.0, 420.0, 82.0)
+const HOME_RECT := Rect2(150.0, 930.0, 420.0, 82.0)
+const SETTINGS_RECT := Rect2(110.0, 835.0, 500.0, 96.0)
+const SETTINGS_HIT_RECT := Rect2(70.0, 805.0, 580.0, 156.0)
+const SOUND_RECT := Rect2(150.0, 555.0, 420.0, 82.0)
+const THEME_RECT := Rect2(150.0, 665.0, 420.0, 82.0)
+const SKIN_RECT := Rect2(150.0, 775.0, 420.0, 82.0)
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
 const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
 
@@ -41,7 +42,10 @@ var language := "en"
 var ui_font: Font
 var pickup_sound: AudioStreamWAV
 var pickup_player: AudioStreamPlayer
+var laser_sound: AudioStreamWAV
+var laser_player: AudioStreamPlayer
 var music_player: AudioStreamPlayer
+var player_skin := 0
 var sound_enabled := true
 var dark_theme := true
 var recent_scores: Array[int] = []
@@ -56,6 +60,12 @@ func _ready() -> void:
 	pickup_player.name = "PickupSound"
 	pickup_player.volume_db = -5.0
 	add_child(pickup_player)
+	laser_sound = _build_laser_sound()
+	laser_player = AudioStreamPlayer.new()
+	laser_player.name = "LaserSound"
+	laser_player.volume_db = -2.0
+	laser_player.stream = laser_sound
+	add_child(laser_player)
 	queue_redraw()
 
 func _start_background_music() -> void:
@@ -143,12 +153,45 @@ func _play_pickup_sound() -> void:
 	pickup_player.stream = pickup_sound
 	pickup_player.play()
 
+func _build_laser_sound() -> AudioStreamWAV:
+	# Original short sci-fi charge-up and energetic beam burst.
+	const SAMPLE_RATE := 22050
+	const DURATION := 0.82
+	var count := int(SAMPLE_RATE * DURATION)
+	var samples := PackedByteArray()
+	samples.resize(count * 2)
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var p := t / DURATION
+		var sweep := 180.0 + 980.0 * p * p
+		var phase := TAU * (180.0 * t + 490.0 * t * p * p)
+		var charge := sin(phase) * (0.25 + 0.55 * p)
+		var beam := sin(TAU * (sweep * 1.7) * t) * exp(-maxf(0.0, t - 0.24) * 2.4)
+		var sub := sin(TAU * (95.0 + 35.0 * sin(TAU * 3.0 * t)) * t)
+		var noise := randf_range(-1.0, 1.0) * exp(-maxf(0.0, t - 0.18) * 8.0)
+		var envelope := minf(1.0, p * 7.0) * (1.0 - 0.22 * p)
+		var value := (charge * 0.30 + beam * 0.36 + sub * 0.16 + noise * 0.10) * envelope
+		samples.encode_s16(i * 2, int(clampf(value, -0.95, 0.95) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = samples
+	return stream
+
+func _play_laser_sound() -> void:
+	if not sound_enabled or laser_player == null or laser_sound == null:
+		return
+	laser_player.stop()
+	laser_player.play()
+
 func _load_stats() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://vector.cfg") == OK:
 		best = int(cfg.get_value("stats", "best", 0))
 		sound_enabled = bool(cfg.get_value("settings", "sound", true))
 		dark_theme = bool(cfg.get_value("settings", "dark_theme", true))
+		player_skin = clampi(int(cfg.get_value("settings", "player_skin", 0)), 0, 3)
 		recent_scores = []
 		for value in cfg.get_value("stats", "recent", []):
 			recent_scores.append(int(value))
@@ -158,6 +201,7 @@ func _save_stats() -> void:
 	cfg.set_value("stats", "best", best)
 	cfg.set_value("settings", "sound", sound_enabled)
 	cfg.set_value("settings", "dark_theme", dark_theme)
+	cfg.set_value("settings", "player_skin", player_skin)
 	cfg.set_value("stats", "recent", recent_scores.slice(0, 5))
 	cfg.save("user://vector.cfg")
 
@@ -335,6 +379,7 @@ func _spawn_super_orb() -> void:
 func _fire_super_laser() -> void:
 	# Keep the beam active for five seconds; it continuously burns anything entering its corridor.
 	laser_flash = 5.0
+	_play_laser_sound()
 	_clear_laser_path()
 	queue_redraw()
 
@@ -534,10 +579,12 @@ func _set_target(pointer: Vector2) -> void:
 
 func _handle_press(position: Vector2) -> void:
 	if game_state == "menu":
-		if PLAY_RECT.has_point(position):
-			_start_game()
-		elif SETTINGS_HIT_RECT.has_point(position):
+		# Dedicated, enlarged settings hit target; keep it separate from Play.
+		if SETTINGS_HIT_RECT.has_point(position) or SETTINGS_RECT.grow(34.0).has_point(position):
 			game_state = "settings"
+			print("VECTOR_SETTINGS_OPENED")
+		elif PLAY_RECT.has_point(position):
+			_start_game()
 		queue_redraw()
 		return
 	if game_state == "settings":
@@ -545,9 +592,11 @@ func _handle_press(position: Vector2) -> void:
 			sound_enabled = not sound_enabled
 			if music_player != null:
 				music_player.stream_paused = not sound_enabled
-		elif THEME_RECT.has_point(position):
+		elif THEME_RECT.grow(22.0).has_point(position):
 			dark_theme = not dark_theme
-		elif HOME_RECT.has_point(position):
+		elif SKIN_RECT.grow(22.0).has_point(position):
+			player_skin = (player_skin + 1) % 4
+		elif HOME_RECT.grow(24.0).has_point(position):
 			game_state = "menu"
 		_save_stats()
 		queue_redraw()
@@ -684,10 +733,32 @@ func _hazard_polygon(p: Vector2, s: Vector2, kind: String, theme_index: int) -> 
 	return points
 
 func _draw_player() -> void:
-	draw_circle(player, 39.0, CORE_GLOW)
-	draw_circle(player, PLAYER_RADIUS, CORE_COLOR)
-	draw_circle(player, 8.0, Color(1.0, 0.92, 0.72))
-	draw_arc(player, PLAYER_RADIUS + 5.0, 0.0, TAU, 48, Color(1.0, 0.82, 0.48, 0.9), 2.5)
+	draw_circle(player, 42.0, CORE_GLOW)
+	var accent := Color(0.45, 0.95, 1.0)
+	match player_skin:
+		0: # Energy core — the original dot, polished with a halo.
+			draw_circle(player, PLAYER_RADIUS, CORE_COLOR)
+			draw_circle(player, 8.0, Color(1.0, 0.92, 0.72))
+			draw_arc(player, PLAYER_RADIUS + 5.0, 0.0, TAU, 48, Color(1.0, 0.82, 0.48, 0.9), 2.5)
+		1: # Rocket, nose pointing upward.
+			var rocket := PackedVector2Array([player + Vector2(0, -31), player + Vector2(18, 12), player + Vector2(10, 25), player + Vector2(-10, 25), player + Vector2(-18, 12)])
+			draw_colored_polygon(rocket, Color(0.88, 0.94, 1.0))
+			draw_colored_polygon(PackedVector2Array([player + Vector2(-11, 12), player + Vector2(-27, 24), player + Vector2(-10, 23)]), Color(1.0, 0.32, 0.48))
+			draw_colored_polygon(PackedVector2Array([player + Vector2(11, 12), player + Vector2(27, 24), player + Vector2(10, 23)]), Color(1.0, 0.32, 0.48))
+			draw_circle(player + Vector2(0, 3), 7.0, accent)
+			draw_colored_polygon(PackedVector2Array([player + Vector2(-7, 24), player + Vector2(0, 39), player + Vector2(7, 24)]), Color(1.0, 0.55, 0.12))
+		2: # Neon racing car, front toward the top.
+			draw_colored_polygon(PackedVector2Array([player + Vector2(-25, -14), player + Vector2(-17, -27), player + Vector2(17, -27), player + Vector2(25, -14), player + Vector2(22, 23), player + Vector2(-22, 23)]), Color(0.18, 0.82, 1.0))
+			draw_colored_polygon(PackedVector2Array([player + Vector2(-13, -17), player + Vector2(-9, -23), player + Vector2(9, -23), player + Vector2(13, -17), player + Vector2(11, -3), player + Vector2(-11, -3)]), Color(0.04, 0.16, 0.28))
+			draw_rect(Rect2(player + Vector2(-28, -10), Vector2(7, 17)), Color(1.0, 0.35, 0.28), true)
+			draw_rect(Rect2(player + Vector2(21, -10), Vector2(7, 17)), Color(1.0, 0.35, 0.28), true)
+			draw_circle(player + Vector2(-12, 19), 4.0, Color(1.0, 0.9, 0.35))
+			draw_circle(player + Vector2(12, 19), 4.0, Color(1.0, 0.9, 0.35))
+		3: # Compact flying saucer.
+			draw_ellipse(player, Vector2(29, 13), Color(0.72, 0.42, 1.0))
+			draw_arc(player + Vector2(0, -7), 17.0, PI, TAU, 32, Color(0.75, 0.95, 1.0), 5.0)
+			for light_x in [-14.0, 0.0, 14.0]:
+				draw_circle(player + Vector2(light_x, 7), 3.0, Color(1.0, 0.9, 0.42))
 
 func _draw_hud() -> void:
 	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
@@ -721,7 +792,12 @@ func _draw_settings() -> void:
 	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.55, 0.9, 1.0), true)
 	_draw_button(SOUND_RECT, ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF"))
 	_draw_button(THEME_RECT, ui_text("DARK_THEME") if dark_theme else ui_text("LIGHT_THEME"))
+	_draw_button(SKIN_RECT, ui_text("SKIN") + ": " + _skin_name())
 	_draw_button(HOME_RECT, ui_text("HOME"))
+
+func _skin_name() -> String:
+	var names := ["CORE", "ROCKET", "RACING CAR", "UFO"] if language == "en" else ["ЯДРО", "РАКЕТА", "МАШИНКА", "НЛО"]
+	return names[player_skin]
 
 func _draw_pause_overlay() -> void:
 	_draw_overlay()
@@ -761,7 +837,7 @@ func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered :
 
 func ui_text(key: String) -> String:
 	var strings := {
-		"en": {"SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME"},
-		"ru": {"SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА"}
+		"en": {"SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME", "SKIN":"PLAYER SKIN"},
+		"ru": {"SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
 	}
 	return strings[language].get(key, key)
