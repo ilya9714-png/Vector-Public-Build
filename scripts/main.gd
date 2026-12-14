@@ -691,10 +691,19 @@ func _end_game() -> void:
 	_save_stats()
 	queue_redraw()
 
-func _input_local_position(screen_position: Vector2) -> Vector2:
-	# InputEvent positions are viewport coordinates. Convert them through the
-	# viewport canvas transform into the 720x1280 logical canvas used by hitboxes.
-	return get_global_transform_with_canvas().affine_inverse() * screen_position
+func _input_local_position(input_event: InputEvent) -> Vector2:
+	# Let Godot convert the original event into this CanvasItem's local space.
+	# This handles Android touch coordinates and canvas stretch consistently.
+	var local_event := make_input_local(input_event)
+	if local_event is InputEventScreenTouch:
+		return (local_event as InputEventScreenTouch).position
+	if local_event is InputEventScreenDrag:
+		return (local_event as InputEventScreenDrag).position
+	if local_event is InputEventMouseButton:
+		return (local_event as InputEventMouseButton).position
+	if local_event is InputEventMouseMotion:
+		return (local_event as InputEventMouseMotion).position
+	return Vector2.ZERO
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -702,7 +711,7 @@ func _input(event: InputEvent) -> void:
 		if touch.pressed:
 			if active_touch_id == -1:
 				active_touch_id = touch.index
-				_handle_press(_input_local_position(touch.position))
+				_handle_press(_input_local_position(touch))
 		else:
 			if touch.index == active_touch_id:
 				active_touch_id = -1
@@ -710,16 +719,16 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if dragging and game_state == "playing" and drag.index == active_touch_id:
-			_set_target(_input_local_position(drag.position))
+			_set_target(_input_local_position(drag))
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var click := event as InputEventMouseButton
 		if click.pressed:
-			_handle_press(_input_local_position(click.position))
+			_handle_press(_input_local_position(click))
 		else:
 			dragging = false
 			active_touch_id = -1
 	elif event is InputEventMouseMotion and dragging and game_state == "playing":
-		_set_target(_input_local_position((event as InputEventMouseMotion).position))
+		_set_target(_input_local_position(event))
 
 func _pause_game() -> void:
 	if game_state != "playing":
