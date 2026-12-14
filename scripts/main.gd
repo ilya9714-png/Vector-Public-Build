@@ -114,9 +114,13 @@ func _build_pickup_sound() -> AudioStreamWAV:
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
 		var progress := t / DURATION
-		var frequency := 620.0 - 300.0 * progress + 42.0 * sin(TAU * 9.0 * t)
-		var envelope := pow(1.0 - progress, 2.2)
-		var value := (sin(TAU * frequency * t) * 0.72 + sin(TAU * frequency * 2.15 * t) * 0.18) * envelope * 0.55
+		# Two soft descending resonances make the pickup read as a clear liquid "blup".
+		var frequency := 560.0 - 310.0 * progress + 34.0 * sin(TAU * 8.0 * t)
+		var envelope := pow(1.0 - progress, 2.0)
+		var bubble := sin(TAU * frequency * t) * 0.68
+		bubble += sin(TAU * (frequency * 1.92) * t + 0.25) * 0.22
+		bubble += sin(TAU * (frequency * 2.65) * t) * 0.10
+		var value := bubble * envelope * 0.62
 		samples.encode_s16(i * 2, int(clampf(value, -0.95, 0.95) * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
@@ -460,7 +464,7 @@ func _current_hazard_color() -> Color:
 		Color(0.12, 0.88, 0.62), # emerald
 		Color(0.20, 0.62, 1.0) # electric blue
 	]
-	var palette_index := int(score / 500) % palettes.size()
+	var palette_index := int(score / 1000) % palettes.size()
 	return palettes[palette_index]
 
 func _end_game() -> void:
@@ -626,7 +630,9 @@ func _draw_hud() -> void:
 	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.58, 0.68, 0.8))
 	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 500) + 1), Vector2(36, 184), 17, Color(0.72, 0.82, 0.96))
 	if combo > 1:
-		_draw_text("COMBO x" + str(mini(combo, 5)), Vector2(36, 222), 21, Color(0.85, 0.55, 1.0))
+		# Anchor the changing-width label to the screen center so x2…x5 never drift.
+		var combo_label := "COMBO x" + str(mini(combo, 5))
+		_draw_text(combo_label, Vector2(0, 226), 22, Color(0.85, 0.55, 1.0), true, 0.0, W)
 	if not super_orbs.is_empty():
 		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, Color(1.0, 0.42, 0.82))
 	draw_rect(PAUSE_RECT, Color(0.12, 0.2, 0.32, 0.8), true)
