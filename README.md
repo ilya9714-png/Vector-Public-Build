@@ -15,3 +15,7 @@ Open the **Actions** tab, select **Godot validation and Android build**, then do
 - Persistent missions with crystal rewards.
 - Cosmetic skin shop with three unlockable player forms.
 - Neon PROJECT VECTOR launcher icon.
+
+## Android signing
+
+The CI workflow uses repository Actions secrets `VECTOR_KEYSTORE_BASE64` and `VECTOR_KEYSTORE_PASSWORD` to keep the Android signing identity stable across APK updates.
