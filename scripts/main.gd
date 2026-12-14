@@ -15,7 +15,10 @@ const SETTINGS_RECT := Rect2(150.0, 820.0, 420.0, 100.0)
 const SETTINGS_HIT_RECT := Rect2(120.0, 800.0, 480.0, 140.0)
 const SOUND_RECT := Rect2(150.0, 555.0, 420.0, 82.0)
 const THEME_RECT := Rect2(150.0, 665.0, 420.0, 82.0)
-const SKIN_RECT := Rect2(150.0, 775.0, 420.0, 82.0)
+const SKIN_CORE_RECT := Rect2(60.0, 755.0, 290.0, 68.0)
+const SKIN_ROCKET_RECT := Rect2(370.0, 755.0, 290.0, 68.0)
+const SKIN_CAR_RECT := Rect2(60.0, 835.0, 290.0, 68.0)
+const SKIN_UFO_RECT := Rect2(370.0, 835.0, 290.0, 68.0)
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
 const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
 
@@ -593,14 +596,25 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		if SOUND_RECT.has_point(position):
+		if SOUND_RECT.grow(28.0).has_point(position):
 			sound_enabled = not sound_enabled
 			if music_player != null:
 				music_player.stream_paused = not sound_enabled
-		elif THEME_RECT.grow(22.0).has_point(position):
+			if not sound_enabled:
+				if pickup_player != null:
+					pickup_player.stop()
+				if laser_player != null:
+					laser_player.stop()
+		elif THEME_RECT.grow(28.0).has_point(position):
 			dark_theme = not dark_theme
-		elif SKIN_RECT.grow(22.0).has_point(position):
-			player_skin = (player_skin + 1) % 4
+		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
+			player_skin = 0
+		elif SKIN_ROCKET_RECT.grow(12.0).has_point(position):
+			player_skin = 1
+		elif SKIN_CAR_RECT.grow(12.0).has_point(position):
+			player_skin = 2
+		elif SKIN_UFO_RECT.grow(12.0).has_point(position):
+			player_skin = 3
 		elif HOME_RECT.grow(24.0).has_point(position):
 			game_state = "menu"
 		_save_stats()
@@ -812,12 +826,27 @@ func _draw_settings() -> void:
 	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.55, 0.9, 1.0), true)
 	_draw_button(SOUND_RECT, ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF"))
 	_draw_button(THEME_RECT, ui_text("DARK_THEME") if dark_theme else ui_text("LIGHT_THEME"))
-	_draw_button(SKIN_RECT, ui_text("SKIN") + ": " + _skin_name())
+	_draw_text(ui_text("SKIN"), Vector2(0, 748), 20, Color(0.65, 0.78, 0.92), true)
+	_draw_skin_option(SKIN_CORE_RECT, _skin_name_at(0), 0)
+	_draw_skin_option(SKIN_ROCKET_RECT, _skin_name_at(1), 1)
+	_draw_skin_option(SKIN_CAR_RECT, _skin_name_at(2), 2)
+	_draw_skin_option(SKIN_UFO_RECT, _skin_name_at(3), 3)
 	_draw_button(HOME_RECT, ui_text("HOME"))
 
-func _skin_name() -> String:
+func _skin_name_at(index: int) -> String:
 	var names := ["CORE", "ROCKET", "RACING CAR", "UFO"] if language == "en" else ["ЯДРО", "РАКЕТА", "МАШИНКА", "НЛО"]
-	return names[player_skin]
+	return names[index]
+
+func _draw_skin_option(rect: Rect2, label: String, skin_index: int) -> void:
+	var selected := player_skin == skin_index
+	var fill := Color(0.12, 0.34, 0.48, 0.98) if selected else Color(0.08, 0.16, 0.27, 0.96)
+	var outline := Color(0.25, 0.95, 1.0, 1.0) if selected else Color(0.24, 0.43, 0.58, 0.85)
+	draw_rect(rect, fill, true)
+	draw_rect(rect, outline, false, 3.0 if selected else 2.0)
+	_draw_text(label, rect.position + Vector2(0, rect.size.y * 0.64), 21, Color.WHITE if selected else Color(0.72, 0.82, 0.92), true, rect.position.x, rect.size.x)
+
+func _skin_name() -> String:
+	return _skin_name_at(player_skin)
 
 func _draw_pause_overlay() -> void:
 	_draw_overlay()
