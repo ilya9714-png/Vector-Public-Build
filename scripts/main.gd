@@ -404,7 +404,7 @@ func _process(delta: float) -> void:
 	_resolve_shard_collisions()
 	for i in range(hazards.size() - 1, -1, -1):
 		var h: Dictionary = hazards[i]
-		if grace_remaining <= 0.0 and ability_timer <= 0.0 and _player_hits_hazard(h):
+		if grace_remaining <= 0.0 and not (player_skin == 0 and ability_timer > 0.0) and not (player_skin == 5 and ability_timer > 0.0) and _player_hits_hazard(h):
 			if shield_charges > 0:
 				shield_charges -= 1
 				grace_remaining = 1.35
@@ -564,7 +564,7 @@ func _clear_laser_path() -> void:
 		run_laser_cleared += cleared
 		_update_mission_progress(2, run_laser_cleared)
 		score += cleared * 10
-		combo = mini(combo + cleared, 5)
+		combo += cleared
 		combo_timer = 4.0
 		_play_destruction_sound()
 		print("VECTOR_SUPER_LASER_CLEARED=", cleared)
@@ -944,6 +944,10 @@ func _hazard_polygon(p: Vector2, s: Vector2, kind: String, theme_index: int) -> 
 
 func _draw_player() -> void:
 	draw_circle(player, 42.0, CORE_GLOW)
+	if player_skin == 0 and ability_timer > 0.0:
+		draw_arc(player, 48.0, 0.0, TAU, 64, Color(0.35, 1.0, 0.82, 0.95), 5.0)
+	if player_skin == 5 and ability_timer > 0.0:
+		draw_circle(player, 38.0, Color(1.0, 0.68, 0.12, 0.22))
 	var accent := Color(0.45, 0.95, 1.0)
 	match player_skin:
 		0: # Energy core — the original dot, polished with a halo.
