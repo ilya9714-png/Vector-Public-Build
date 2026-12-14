@@ -1,0 +1,11 @@
+# PROJECT VECTOR
+
+A portrait, one-touch arcade game built with Godot 4.3. Android first; iOS is a later target after product validation.
+
+## Android debug build
+
+GitHub Actions validates the Godot project and exports an Android debug APK. The APK is an internal testing build, not a store-ready release.
+
+## Build artifact
+
+Open the **Actions** tab, select **Godot validation and Android build**, then download the `project-vector-android-debug` artifact from a successful run.
