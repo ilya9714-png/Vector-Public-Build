@@ -69,6 +69,7 @@ jobs:
       - name: Create temporary debug signing key
         run: |
           keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          sed -i '/custom_template\\/release=""/a keystore/debug="'$HOME'/.android/debug.keystore"\\nkeystore/debug_user="androiddebugkey"\\nkeystore/debug_password="android"' export_presets.cfg
           test -s "$HOME/.android/debug.keystore"
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
       - name: Import project resources
