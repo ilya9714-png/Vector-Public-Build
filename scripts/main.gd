@@ -15,7 +15,6 @@ const SETTINGS_RECT := Rect2(150.0, 745.0, 420.0, 82.0)
 const SETTINGS_HIT_RECT := Rect2(120.0, 725.0, 480.0, 122.0)
 const SOUND_RECT := Rect2(150.0, 500.0, 420.0, 82.0)
 const SOUND_SWITCH_RECT := Rect2(455.0, 522.0, 82.0, 38.0)
-const THEME_RECT := Rect2(150.0, 615.0, 420.0, 82.0)
 const SKIN_CORE_RECT := Rect2(18.0, 780.0, 158.0, 88.0)
 const SKIN_ROCKET_RECT := Rect2(194.0, 780.0, 158.0, 88.0)
 const SKIN_CAR_RECT := Rect2(370.0, 780.0, 158.0, 88.0)
@@ -61,7 +60,7 @@ var destruction_player: AudioStreamPlayer
 var music_player: AudioStreamPlayer
 var player_skin := 0
 var sound_enabled := true
-var dark_theme := true
+const dark_theme := true
 var recent_scores: Array[int] = []
 var coins := 0
 var unlocked_skins: Array[int] = [0, 1, 2, 3]
@@ -79,7 +78,7 @@ func _ready() -> void:
 	ui_font = ThemeDB.fallback_font
 	_load_stats()
 	_start_background_music()
-	AudioServer.set_bus_mute(0, not sound_enabled)
+	_set_master_audio_muted(not sound_enabled)
 	pickup_sound = _build_pickup_sound()
 	pickup_player = AudioStreamPlayer.new()
 	pickup_player.name = "PickupSound"
@@ -255,9 +254,15 @@ func _play_destruction_sound() -> void:
 	destruction_player.stop()
 	destruction_player.play()
 
+func _set_master_audio_muted(muted: bool) -> void:
+	# Resolve the Master bus by name instead of assuming its array index.
+	var master_bus := AudioServer.get_bus_index("Master")
+	if master_bus >= 0:
+		AudioServer.set_bus_mute(master_bus, muted)
+
 func _set_sound_enabled(enabled: bool) -> void:
 	sound_enabled = enabled
-	AudioServer.set_bus_mute(0, not enabled)
+	_set_master_audio_muted(not enabled)
 	if music_player != null:
 		music_player.stream_paused = not enabled
 		if enabled and not music_player.playing:
@@ -269,13 +274,14 @@ func _set_sound_enabled(enabled: bool) -> void:
 			laser_player.stop()
 		if destruction_player != null:
 			destruction_player.stop()
+	_save_stats()
+	print("VECTOR_AUDIO_ENABLED=", sound_enabled)
 
 func _load_stats() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://vector.cfg") == OK:
 		best = int(cfg.get_value("stats", "best", 0))
 		sound_enabled = bool(cfg.get_value("settings", "sound", true))
-		dark_theme = bool(cfg.get_value("settings", "dark_theme", true))
 		player_skin = clampi(int(cfg.get_value("settings", "player_skin", 0)), 0, 6)
 		recent_scores = []
 		for value in cfg.get_value("stats", "recent", []):
@@ -299,7 +305,6 @@ func _save_stats() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("stats", "best", best)
 	cfg.set_value("settings", "sound", sound_enabled)
-	cfg.set_value("settings", "dark_theme", dark_theme)
 	cfg.set_value("settings", "player_skin", player_skin)
 	cfg.set_value("stats", "recent", recent_scores.slice(0, 5))
 	cfg.set_value("wallet", "coins", coins)
@@ -788,11 +793,8 @@ func _handle_press(position: Vector2) -> void:
 		if SOUND_RECT.grow(60.0).has_point(position):
 			_set_sound_enabled(not sound_enabled)
 			print("VECTOR_SOUND_SETTING=", sound_enabled)
-			if sound_enabled and pickup_player != null:
+			if sound_enabled:
 				_play_pickup_sound()
-		elif THEME_RECT.grow(60.0).has_point(position):
-			dark_theme = not dark_theme
-			print("VECTOR_THEME_SETTING=", "dark" if dark_theme else "light")
 		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
 			player_skin = 0
 		elif SKIN_ROCKET_RECT.grow(12.0).has_point(position):
@@ -1127,16 +1129,15 @@ func _buy_skin(skin_id: int) -> void:
 
 func _draw_settings() -> void:
 	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.10, 0.48, 0.70) if not dark_theme else Color(0.55, 0.9, 1.0), true)
-	# Sound is a real two-position switch, not a text-only button.
+	# Sound control is a clearly visible, tappable two-position switch.
 	var sound_track := Rect2(SOUND_SWITCH_RECT.position, SOUND_SWITCH_RECT.size)
 	var track_color := Color(0.10, 0.82, 0.58) if sound_enabled else Color(0.30, 0.38, 0.48)
-	draw_rect(sound_track, track_color, true, 19.0)
+	draw_rect(sound_track, track_color, true)
 	draw_rect(sound_track, Color(0.72, 0.90, 1.0, 0.75), false, 2.0, true)
 	var knob_x := SOUND_SWITCH_RECT.position.x + (SOUND_SWITCH_RECT.size.x - 19.0 if sound_enabled else 19.0)
 	draw_circle(Vector2(knob_x, SOUND_SWITCH_RECT.position.y + SOUND_SWITCH_RECT.size.y * 0.5), 14.0, Color.WHITE)
 	var sound_label := ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF")
-	_draw_text(sound_label, Vector2(0, SOUND_RECT.position.y + 52.0), 25, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18), true, SOUND_RECT.position.x + 12.0, 270.0)
-	_draw_button(THEME_RECT, ui_text("DARK_THEME") if dark_theme else ui_text("LIGHT_THEME"))
+	_draw_text(sound_label, Vector2(0, SOUND_RECT.position.y + 52.0), 25, Color.WHITE, true, SOUND_RECT.position.x + 12.0, 270.0)
 	_draw_text(ui_text("SKIN"), Vector2(0, 752), 22, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.65, 0.78, 0.92), true)
 	_draw_skin_option(SKIN_CORE_RECT, _skin_name_at(0), 0)
 	_draw_skin_option(SKIN_ROCKET_RECT, _skin_name_at(1), 1)
@@ -1209,7 +1210,7 @@ func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered :
 
 func ui_text(key: String) -> String:
 	var strings := {
-		"en": {"MISSIONS":"MISSIONS", "SHOP":"SKIN SHOP", "WALLET":"CRYSTALS", "CLAIM":"CLAIM", "CLAIMED":"CLAIMED", "IN_PROGRESS":"IN PROGRESS", "BUY":"BUY", "OWNED":"OWNED", "EQUIPPED":"EQUIPPED", "UNLOCKED":"UNLOCKED", "MISSION_SCORE":"Survive and reach 300 points", "MISSION_ENERGY":"Collect 10 energy orbs", "MISSION_LASER":"Destroy 8 obstacles with laser", "SKIN_VIOLET":"Violet crystal", "SKIN_GOLD":"Golden comet", "SKIN_MATRIX":"Matrix pulse", "SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "ABILITY_ACTIVE":"ABILITY", "SHIELD_ITEM":"Emergency shield charge", "SHIELD_PRICE":"BUY / CHARGES", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME", "SKIN":"PLAYER SKIN"},
-		"ru": {"MISSIONS":"МИССИИ", "SHOP":"МАГАЗИН СКИНОВ", "WALLET":"КРИСТАЛЛЫ", "CLAIM":"ЗАБРАТЬ", "CLAIMED":"ПОЛУЧЕНО", "IN_PROGRESS":"ИДЁТ", "BUY":"КУПИТЬ", "OWNED":"КУПЛЕНО", "EQUIPPED":"ВЫБРАНО", "UNLOCKED":"ОТКРЫТО", "MISSION_SCORE":"Набери 300 очков за забег", "MISSION_ENERGY":"Собери 10 энергетических сфер", "MISSION_LASER":"Уничтожь лазером 8 препятствий", "SKIN_VIOLET":"Фиолетовый кристалл", "SKIN_GOLD":"Золотая комета", "SKIN_MATRIX":"Матричный импульс", "SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ ДЛЯ СПОСОБНОСТИ", "ABILITY_ACTIVE":"СПОСОБНОСТЬ", "SHIELD_ITEM":"Запасной защитный заряд", "SHIELD_PRICE":"КУПИТЬ / ЗАРЯДЫ", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
+		"en": {"MISSIONS":"MISSIONS", "SHOP":"SKIN SHOP", "WALLET":"CRYSTALS", "CLAIM":"CLAIM", "CLAIMED":"CLAIMED", "IN_PROGRESS":"IN PROGRESS", "BUY":"BUY", "OWNED":"OWNED", "EQUIPPED":"EQUIPPED", "UNLOCKED":"UNLOCKED", "MISSION_SCORE":"Survive and reach 300 points", "MISSION_ENERGY":"Collect 10 energy orbs", "MISSION_LASER":"Destroy 8 obstacles with laser", "SKIN_VIOLET":"Violet crystal", "SKIN_GOLD":"Golden comet", "SKIN_MATRIX":"Matrix pulse", "SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "ABILITY_ACTIVE":"ABILITY", "SHIELD_ITEM":"Emergency shield charge", "SHIELD_PRICE":"BUY / CHARGES", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "SKIN":"PLAYER SKIN"},
+		"ru": {"MISSIONS":"МИССИИ", "SHOP":"МАГАЗИН СКИНОВ", "WALLET":"КРИСТАЛЛЫ", "CLAIM":"ЗАБРАТЬ", "CLAIMED":"ПОЛУЧЕНО", "IN_PROGRESS":"ИДЁТ", "BUY":"КУПИТЬ", "OWNED":"КУПЛЕНО", "EQUIPPED":"ВЫБРАНО", "UNLOCKED":"ОТКРЫТО", "MISSION_SCORE":"Набери 300 очков за забег", "MISSION_ENERGY":"Собери 10 энергетических сфер", "MISSION_LASER":"Уничтожь лазером 8 препятствий", "SKIN_VIOLET":"Фиолетовый кристалл", "SKIN_GOLD":"Золотая комета", "SKIN_MATRIX":"Матричный импульс", "SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ ДЛЯ СПОСОБНОСТИ", "ABILITY_ACTIVE":"СПОСОБНОСТЬ", "SHIELD_ITEM":"Запасной защитный заряд", "SHIELD_PRICE":"КУПИТЬ / ЗАРЯДЫ", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "SKIN":"СКИН ИГРОКА"}
 	}
 	return strings[language].get(key, key)
