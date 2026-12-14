@@ -25,6 +25,7 @@ const MISSION_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
 const MISSION_CLAIM_RECTS := [Rect2(500.0, 500.0, 170.0, 76.0), Rect2(500.0, 630.0, 170.0, 76.0), Rect2(500.0, 760.0, 170.0, 76.0)]
 const SHOP_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
 const SHOP_ITEM_RECTS := [Rect2(60.0, 470.0, 600.0, 110.0), Rect2(60.0, 620.0, 600.0, 110.0), Rect2(60.0, 770.0, 600.0, 110.0)]
+const SHOP_SHIELD_RECT := Rect2(60.0, 920.0, 600.0, 92.0)
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
 const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
 
@@ -67,6 +68,10 @@ var mission_progress: Array[int] = [0, 0, 0]
 var mission_claimed: Array[bool] = [false, false, false]
 var run_energy_collected := 0
 var run_laser_cleared := 0
+var ability_timer := 0.0
+var ability_cooldown := 0.0
+var shield_charges := 0
+var ability_crystal_bonus := false
 
 func _ready() -> void:
 	language = "ru" if OS.get_locale_language() == "ru" else "en"
@@ -275,6 +280,7 @@ func _load_stats() -> void:
 		for value in cfg.get_value("stats", "recent", []):
 			recent_scores.append(int(value))
 		coins = maxi(0, int(cfg.get_value("wallet", "coins", 0)))
+		shield_charges = maxi(0, int(cfg.get_value("wallet", "shield_charges", 0)))
 		unlocked_skins = [0, 1, 2, 3]
 		for value in cfg.get_value("wallet", "unlocked_skins", [0, 1, 2, 3]):
 			var skin_id := int(value)
@@ -297,6 +303,7 @@ func _save_stats() -> void:
 	cfg.set_value("stats", "recent", recent_scores.slice(0, 5))
 	cfg.set_value("wallet", "coins", coins)
 	cfg.set_value("wallet", "unlocked_skins", unlocked_skins)
+	cfg.set_value("wallet", "shield_charges", shield_charges)
 	cfg.set_value("missions", "progress", mission_progress)
 	cfg.set_value("missions", "claimed", mission_claimed)
 	cfg.save("user://vector.cfg")
@@ -313,6 +320,9 @@ func _start_game() -> void:
 	laser_flash = 0.0
 	next_super_score = 500
 	next_crystal_reward_score = 150
+	ability_timer = 0.0
+	ability_cooldown = 0.0
+	ability_crystal_bonus = false
 	elapsed = 0.0
 	score = 0
 	combo = 0
@@ -371,6 +381,14 @@ func _process(delta: float) -> void:
 
 	# Difficulty rises every 600 points; existing and newly spawned hazards speed up together.
 	var difficulty_multiplier := _difficulty_multiplier()
+	if ability_timer > 0.0:
+		ability_timer = maxf(0.0, ability_timer - delta)
+	if ability_cooldown > 0.0:
+		ability_cooldown = maxf(0.0, ability_cooldown - delta)
+	if player_skin == 6 and ability_timer > 0.0:
+		difficulty_multiplier = 0.0
+	elif player_skin == 2 and ability_timer > 0.0:
+		difficulty_multiplier *= 0.48
 	# Move hazards first. Shards retain their base velocity while movement scales with difficulty.
 	for i in range(hazards.size() - 1, -1, -1):
 		var h: Dictionary = hazards[i]
@@ -386,9 +404,15 @@ func _process(delta: float) -> void:
 	_resolve_shard_collisions()
 	for i in range(hazards.size() - 1, -1, -1):
 		var h: Dictionary = hazards[i]
-		if grace_remaining <= 0.0 and _player_hits_hazard(h):
-			_end_game()
-			return
+		if grace_remaining <= 0.0 and ability_timer <= 0.0 and _player_hits_hazard(h):
+			if shield_charges > 0:
+				shield_charges -= 1
+				grace_remaining = 1.35
+				_save_stats()
+				_play_destruction_sound()
+			else:
+				_end_game()
+				return
 		if h.position.y > H + 100.0 or h.position.x < -160.0 or h.position.x > W + 160.0:
 			hazards.remove_at(i)
 
@@ -400,7 +424,7 @@ func _process(delta: float) -> void:
 		super_orb.position.y += float(super_orb.speed) * delta
 		super_orbs[i] = super_orb
 		if player.distance_to(super_orb.position) < PLAYER_RADIUS + 22.0:
-			_fire_super_laser()
+			_activate_skin_ability()
 			super_orbs.remove_at(i)
 			continue
 		if super_orb.position.y > H + 45.0:
@@ -409,6 +433,8 @@ func _process(delta: float) -> void:
 	for i in range(energy_orbs.size() - 1, -1, -1):
 		var orb: Dictionary = energy_orbs[i]
 		var orb_velocity: Vector2 = orb.get("velocity", Vector2(0.0, float(orb.speed)))
+		if player_skin == 3 and ability_timer > 0.0:
+			orb_velocity = orb_velocity.lerp((player - orb.position).normalized() * 420.0, minf(delta * 2.2, 1.0))
 		var next_position: Vector2 = orb.position + orb_velocity * delta
 		for h in hazards:
 			var normal := _circle_aabb_normal(next_position, 17.0, h.position, h.size)
@@ -480,12 +506,34 @@ func _spawn_super_orb() -> void:
 		"speed": randf_range(230.0, 285.0)
 	})
 
-func _fire_super_laser() -> void:
-	# Keep the beam active for five seconds; it continuously burns anything entering its corridor.
-	laser_flash = 5.0
+func _activate_skin_ability() -> void:
+	ability_timer = 4.0
+	ability_cooldown = 8.0
+	match player_skin:
+		0: # Core: protective energy shield.
+			ability_timer = 4.0
+		1: # Rocket: focused laser barrage.
+			laser_flash = 3.0
+			_play_laser_sound()
+			_clear_laser_path()
+		2: # Racing car: slows the obstacle field.
+			ability_timer = 5.0
+		3: # UFO: magnetic field pulls energy orbs in.
+			ability_timer = 6.0
+		4: # Violet crystal: doubles score-crystal rewards for a short time.
+			ability_timer = 8.0
+			ability_crystal_bonus = true
+		5: # Golden comet: brief high-speed invulnerability.
+			ability_timer = 2.8
+			grace_remaining = maxf(grace_remaining, 2.8)
+		6: # Matrix: freezes the hazard field.
+			ability_timer = 2.4
 	_play_laser_sound()
-	_clear_laser_path()
 	queue_redraw()
+
+func _fire_super_laser() -> void:
+	# Compatibility wrapper for older calls.
+	_activate_skin_ability()
 
 func _clear_laser_path() -> void:
 	var cleared := 0
@@ -719,6 +767,13 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "shop":
+		if SHOP_SHIELD_RECT.has_point(position):
+			if coins >= 75:
+				coins -= 75
+				shield_charges += 1
+				_save_stats()
+			queue_redraw()
+			return
 		for i in range(3):
 			if SHOP_ITEM_RECTS[i].has_point(position):
 				_buy_skin(i + 4)
@@ -949,12 +1004,17 @@ func _draw_hud() -> void:
 	_draw_text(ui_text("SCORE") + "  " + str(score), Vector2(36, 112), 27, Color(0.03, 0.10, 0.18) if not dark_theme else Color.WHITE)
 	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.58, 0.68, 0.8))
 	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 600) + 1), Vector2(36, 184), 17, Color(0.12, 0.28, 0.42) if not dark_theme else Color(0.72, 0.82, 0.96))
+	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(W - 245, 58), 22, Color(0.04, 0.38, 0.62) if not dark_theme else Color(0.35, 0.9, 1.0))
+	if shield_charges > 0:
+		_draw_text("SHIELD " + str(shield_charges), Vector2(W - 245, 90), 16, Color(0.4, 1.0, 0.8))
 	if combo > 1:
 		# Anchor the changing-width label to the screen center so x2…x5 never drift.
 		var combo_label := "COMBO x" + str(combo)
 		_draw_text(combo_label, Vector2(0, 226), 22, Color(0.85, 0.55, 1.0), true, 0.0, W)
 	if not super_orbs.is_empty():
 		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, Color(1.0, 0.42, 0.82))
+	if ability_timer > 0.0:
+		_draw_text(ui_text("ABILITY_ACTIVE") + "  " + str(snappedf(ability_timer, 0.1)), Vector2(36, 280), 17, Color(0.4, 1.0, 0.75))
 	draw_rect(PAUSE_RECT, Color(0.12, 0.2, 0.32, 0.8), true)
 	draw_rect(PAUSE_RECT, Color(0.35, 0.75, 0.95, 0.8), false, 2.0)
 	_draw_text("Ⅱ", PAUSE_RECT.position + Vector2(0, 49), 30, Color.WHITE, true, PAUSE_RECT.position.x, PAUSE_RECT.size.x)
@@ -1009,11 +1069,15 @@ func _draw_shop() -> void:
 		_draw_text(names[i], rect.position + Vector2(22, 44), 23, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18))
 		_draw_text(ui_text("OWNED") if owned else str(prices[i]) + " ◆", rect.position + Vector2(22, 82), 18, Color(0.4, 0.9, 1.0) if dark_theme else Color(0.04, 0.38, 0.62))
 		_draw_text(ui_text("EQUIPPED") if player_skin == skin_id else (ui_text("UNLOCKED") if owned else ui_text("BUY")), rect.position + Vector2(420, 66), 18, Color(0.85, 0.65, 1.0) if dark_theme else Color(0.30, 0.18, 0.55))
+	draw_rect(SHOP_SHIELD_RECT, Color(0.06, 0.15, 0.25, 0.96), true)
+	draw_rect(SHOP_SHIELD_RECT, Color(0.22, 0.75, 0.95, 0.85), false, 2.0)
+	_draw_text(ui_text("SHIELD_ITEM"), SHOP_SHIELD_RECT.position + Vector2(20, 38), 20, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18))
+	_draw_text(ui_text("SHIELD_PRICE") + " 75 ◆  •  " + str(shield_charges), SHOP_SHIELD_RECT.position + Vector2(20, 70), 17, Color(0.4, 0.9, 1.0))
 	_draw_button(SHOP_HOME_RECT, ui_text("HOME"))
 
 func _award_score_crystals() -> void:
 	while score >= next_crystal_reward_score:
-		coins += 10
+		coins += 20 if player_skin == 4 and ability_crystal_bonus and ability_timer > 0.0 else 10
 		next_crystal_reward_score += 150
 		_save_stats()
 		print("VECTOR_SCORE_CRYSTALS_AWARDED=10 TOTAL=", coins)
@@ -1104,7 +1168,8 @@ func _draw_button(rect: Rect2, label: String) -> void:
 	var text_color := Color.WHITE if dark_theme else Color(0.035, 0.09, 0.16)
 	draw_rect(rect, fill, true)
 	draw_rect(rect, outline, false, 3.0)
-	_draw_text(label, rect.position + Vector2(0, rect.size.y * 0.62), 27, text_color, true, rect.position.x, rect.size.x)
+	var baseline := rect.position.y + rect.size.y * 0.5 + (ui_font.get_ascent(27) - ui_font.get_descent(27)) * 0.5
+	_draw_text(label, Vector2(0, baseline), 27, text_color, true, rect.position.x, rect.size.x)
 
 func _recent_text() -> String:
 	if recent_scores.is_empty():
@@ -1128,7 +1193,7 @@ func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered :
 
 func ui_text(key: String) -> String:
 	var strings := {
-		"en": {"MISSIONS":"MISSIONS", "SHOP":"SKIN SHOP", "WALLET":"CRYSTALS", "CLAIM":"CLAIM", "CLAIMED":"CLAIMED", "IN_PROGRESS":"IN PROGRESS", "BUY":"BUY", "OWNED":"OWNED", "EQUIPPED":"EQUIPPED", "UNLOCKED":"UNLOCKED", "MISSION_SCORE":"Survive and reach 300 points", "MISSION_ENERGY":"Collect 10 energy orbs", "MISSION_LASER":"Destroy 8 obstacles with laser", "SKIN_VIOLET":"Violet crystal", "SKIN_GOLD":"Golden comet", "SKIN_MATRIX":"Matrix pulse", "SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME", "SKIN":"PLAYER SKIN"},
-		"ru": {"MISSIONS":"МИССИИ", "SHOP":"МАГАЗИН СКИНОВ", "WALLET":"КРИСТАЛЛЫ", "CLAIM":"ЗАБРАТЬ", "CLAIMED":"ПОЛУЧЕНО", "IN_PROGRESS":"ИДЁТ", "BUY":"КУПИТЬ", "OWNED":"КУПЛЕНО", "EQUIPPED":"ВЫБРАНО", "UNLOCKED":"ОТКРЫТО", "MISSION_SCORE":"Набери 300 очков за забег", "MISSION_ENERGY":"Собери 10 энергетических сфер", "MISSION_LASER":"Уничтожь лазером 8 препятствий", "SKIN_VIOLET":"Фиолетовый кристалл", "SKIN_GOLD":"Золотая комета", "SKIN_MATRIX":"Матричный импульс", "SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
+		"en": {"MISSIONS":"MISSIONS", "SHOP":"SKIN SHOP", "WALLET":"CRYSTALS", "CLAIM":"CLAIM", "CLAIMED":"CLAIMED", "IN_PROGRESS":"IN PROGRESS", "BUY":"BUY", "OWNED":"OWNED", "EQUIPPED":"EQUIPPED", "UNLOCKED":"UNLOCKED", "MISSION_SCORE":"Survive and reach 300 points", "MISSION_ENERGY":"Collect 10 energy orbs", "MISSION_LASER":"Destroy 8 obstacles with laser", "SKIN_VIOLET":"Violet crystal", "SKIN_GOLD":"Golden comet", "SKIN_MATRIX":"Matrix pulse", "SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "ABILITY_ACTIVE":"ABILITY", "SHIELD_ITEM":"Emergency shield charge", "SHIELD_PRICE":"BUY / CHARGES", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME", "SKIN":"PLAYER SKIN"},
+		"ru": {"MISSIONS":"МИССИИ", "SHOP":"МАГАЗИН СКИНОВ", "WALLET":"КРИСТАЛЛЫ", "CLAIM":"ЗАБРАТЬ", "CLAIMED":"ПОЛУЧЕНО", "IN_PROGRESS":"ИДЁТ", "BUY":"КУПИТЬ", "OWNED":"КУПЛЕНО", "EQUIPPED":"ВЫБРАНО", "UNLOCKED":"ОТКРЫТО", "MISSION_SCORE":"Набери 300 очков за забег", "MISSION_ENERGY":"Собери 10 энергетических сфер", "MISSION_LASER":"Уничтожь лазером 8 препятствий", "SKIN_VIOLET":"Фиолетовый кристалл", "SKIN_GOLD":"Золотая комета", "SKIN_MATRIX":"Матричный импульс", "SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ ДЛЯ СПОСОБНОСТИ", "ABILITY_ACTIVE":"СПОСОБНОСТЬ", "SHIELD_ITEM":"Запасной защитный заряд", "SHIELD_PRICE":"КУПИТЬ / ЗАРЯДЫ", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
 	}
 	return strings[language].get(key, key)
