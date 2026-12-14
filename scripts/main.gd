@@ -593,11 +593,11 @@ func _end_game() -> void:
 	_save_stats()
 	queue_redraw()
 
-func _input_local_position(event: InputEvent) -> Vector2:
+func _input_local_position(screen_position: Vector2) -> Vector2:
 	# Convert screen/viewport coordinates into this Node2D's logical 720x1280
 	# canvas coordinates. This keeps taps aligned on phones with different
 	# aspect ratios and Android canvas stretching.
-	return get_global_transform_with_canvas().affine_inverse() * event.position
+	return get_global_transform_with_canvas().affine_inverse() * screen_position
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -605,7 +605,7 @@ func _input(event: InputEvent) -> void:
 		if touch.pressed:
 			if active_touch_id == -1:
 				active_touch_id = touch.index
-				_handle_press(_input_local_position(touch))
+				_handle_press(_input_local_position(touch.position))
 		else:
 			if touch.index == active_touch_id:
 				active_touch_id = -1
@@ -613,16 +613,16 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if dragging and game_state == "playing" and drag.index == active_touch_id:
-			_set_target(_input_local_position(drag))
+			_set_target(_input_local_position(drag.position))
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var click := event as InputEventMouseButton
 		if click.pressed:
-			_handle_press(_input_local_position(click))
+			_handle_press(_input_local_position(click.position))
 		else:
 			dragging = false
 			active_touch_id = -1
 	elif event is InputEventMouseMotion and dragging and game_state == "playing":
-		_set_target(_input_local_position(event))
+		_set_target(_input_local_position((event as InputEventMouseMotion).position))
 
 func _pause_game() -> void:
 	if game_state != "playing":
