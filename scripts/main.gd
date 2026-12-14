@@ -19,6 +19,12 @@ const SKIN_CORE_RECT := Rect2(18.0, 780.0, 158.0, 88.0)
 const SKIN_ROCKET_RECT := Rect2(194.0, 780.0, 158.0, 88.0)
 const SKIN_CAR_RECT := Rect2(370.0, 780.0, 158.0, 88.0)
 const SKIN_UFO_RECT := Rect2(546.0, 780.0, 158.0, 88.0)
+const MISSIONS_RECT := Rect2(20.0, 930.0, 330.0, 76.0)
+const SHOP_RECT := Rect2(370.0, 930.0, 330.0, 76.0)
+const MISSION_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
+const MISSION_CLAIM_RECTS := [Rect2(500.0, 500.0, 170.0, 76.0), Rect2(500.0, 630.0, 170.0, 76.0), Rect2(500.0, 760.0, 170.0, 76.0)]
+const SHOP_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
+const SHOP_ITEM_RECTS := [Rect2(60.0, 470.0, 600.0, 110.0), Rect2(60.0, 620.0, 600.0, 110.0), Rect2(60.0, 770.0, 600.0, 110.0)]
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
 const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
 
@@ -265,6 +271,19 @@ func _load_stats() -> void:
 		recent_scores = []
 		for value in cfg.get_value("stats", "recent", []):
 			recent_scores.append(int(value))
+		coins = maxi(0, int(cfg.get_value("wallet", "coins", 0)))
+		unlocked_skins = [0, 1, 2, 3]
+		for value in cfg.get_value("wallet", "unlocked_skins", [0, 1, 2, 3]):
+			var skin_id := int(value)
+			if skin_id >= 0 and skin_id <= 6 and not unlocked_skins.has(skin_id):
+				unlocked_skins.append(skin_id)
+		var saved_progress = cfg.get_value("missions", "progress", [0, 0, 0])
+		var saved_claimed = cfg.get_value("missions", "claimed", [false, false, false])
+		for i in range(3):
+			if i < saved_progress.size():
+				mission_progress[i] = maxi(0, int(saved_progress[i]))
+			if i < saved_claimed.size():
+				mission_claimed[i] = bool(saved_claimed[i])
 
 func _save_stats() -> void:
 	var cfg := ConfigFile.new()
@@ -273,11 +292,17 @@ func _save_stats() -> void:
 	cfg.set_value("settings", "dark_theme", dark_theme)
 	cfg.set_value("settings", "player_skin", player_skin)
 	cfg.set_value("stats", "recent", recent_scores.slice(0, 5))
+	cfg.set_value("wallet", "coins", coins)
+	cfg.set_value("wallet", "unlocked_skins", unlocked_skins)
+	cfg.set_value("missions", "progress", mission_progress)
+	cfg.set_value("missions", "claimed", mission_claimed)
 	cfg.save("user://vector.cfg")
 
 func _start_game() -> void:
 	player = Vector2(W * 0.5, H * 0.73)
 	target = player
+	run_energy_collected = 0
+	run_laser_cleared = 0
 	hazards.clear()
 	energy_orbs.clear()
 	super_orbs.clear()
@@ -327,6 +352,7 @@ func _process(delta: float) -> void:
 	# Survival points plus a temporary combo multiplier reward risky collections.
 	if int(elapsed * 2.0) > int((elapsed - delta) * 2.0):
 		score += 1 + mini(combo, 4)
+		_update_mission_progress(0, score)
 	# Laser debris is visual-only: fragments fly away from the beam and fade out.
 	for i in range(laser_debris.size() - 1, -1, -1):
 		var fragment: Dictionary = laser_debris[i]
@@ -395,6 +421,8 @@ func _process(delta: float) -> void:
 		energy_orbs[i] = orb
 		if player.distance_to(orb.position) < PLAYER_RADIUS + 18.0:
 			combo += 1
+			run_energy_collected += 1
+			_update_mission_progress(1, run_energy_collected)
 			combo_timer = 4.0
 			score += 15 * mini(combo, 5)
 			_play_pickup_sound()
@@ -479,6 +507,8 @@ func _clear_laser_path() -> void:
 			})
 		hazards.remove_at(i)
 	if cleared > 0:
+		run_laser_cleared += cleared
+		_update_mission_progress(2, run_laser_cleared)
 		score += cleared * 10
 		combo = mini(combo + cleared, 5)
 		combo_timer = 4.0
@@ -588,6 +618,7 @@ func _current_hazard_color() -> Color:
 	return palettes[palette_index]
 
 func _end_game() -> void:
+	_update_mission_progress(0, score)
 	game_state = "game_over"
 	dragging = false
 	active_touch_id = -1
