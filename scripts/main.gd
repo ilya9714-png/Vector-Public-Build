@@ -935,9 +935,9 @@ func _draw_player() -> void:
 
 func _draw_hud() -> void:
 	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
-	_draw_text(ui_text("SCORE") + "  " + str(score), Vector2(36, 112), 27, Color.WHITE)
-	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.58, 0.68, 0.8))
-	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 600) + 1), Vector2(36, 184), 17, Color(0.72, 0.82, 0.96))
+	_draw_text(ui_text("SCORE") + "  " + str(score), Vector2(36, 112), 27, Color(0.03, 0.10, 0.18) if not dark_theme else Color.WHITE)
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.58, 0.68, 0.8))
+	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 600) + 1), Vector2(36, 184), 17, Color(0.12, 0.28, 0.42) if not dark_theme else Color(0.72, 0.82, 0.96))
 	if combo > 1:
 		# Anchor the changing-width label to the screen center so x2…x5 never drift.
 		var combo_label := "COMBO x" + str(mini(combo, 5))
@@ -947,7 +947,7 @@ func _draw_hud() -> void:
 	draw_rect(PAUSE_RECT, Color(0.12, 0.2, 0.32, 0.8), true)
 	draw_rect(PAUSE_RECT, Color(0.35, 0.75, 0.95, 0.8), false, 2.0)
 	_draw_text("Ⅱ", PAUSE_RECT.position + Vector2(0, 49), 30, Color.WHITE, true, PAUSE_RECT.position.x, PAUSE_RECT.size.x)
-	_draw_text(ui_text("INSTRUCTION"), Vector2(22, H - 42), 16, Color(0.58, 0.68, 0.8))
+	_draw_text(ui_text("INSTRUCTION"), Vector2(22, H - 42), 16, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.58, 0.68, 0.8))
 
 func _draw_menu() -> void:
 	var primary_text := Color(0.08, 0.22, 0.34) if not dark_theme else Color(0.58, 0.68, 0.8)
@@ -969,23 +969,23 @@ func _draw_menu() -> void:
 	_draw_text(ui_text("HOWTO"), Vector2(0, 1200), 14, primary_text, true)
 
 func _draw_missions() -> void:
-	_draw_text(ui_text("MISSIONS"), Vector2(0, 365), 46, Color(0.55, 0.9, 1.0), true)
-	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 420), 22, Color(0.35, 0.9, 1.0), true)
+	_draw_text(ui_text("MISSIONS"), Vector2(0, 365), 46, Color(0.02, 0.38, 0.62) if not dark_theme else Color(0.55, 0.9, 1.0), true)
+	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 420), 22, Color(0.04, 0.38, 0.62) if not dark_theme else Color(0.35, 0.9, 1.0), true)
 	var titles := [ui_text("MISSION_SCORE"), ui_text("MISSION_ENERGY"), ui_text("MISSION_LASER")]
 	var goals := [300, 10, 8]
 	var rewards := [50, 75, 100]
 	for i in range(3):
 		var rect := Rect2(42.0, 480.0 + float(i) * 140.0, 636.0, 112.0)
-		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96), true)
-		draw_rect(rect, Color(0.22, 0.75, 0.95, 0.85), false, 2.0)
-		_draw_text(titles[i], rect.position + Vector2(18, 35), 19, Color.WHITE)
-		_draw_text(str(mini(mission_progress[i], goals[i])) + " / " + str(goals[i]) + "     +" + str(rewards[i]) + " ◆", rect.position + Vector2(18, 76), 18, Color(0.4, 0.9, 1.0))
+		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96) if dark_theme else Color(0.96, 0.98, 1.0, 0.98), true)
+		draw_rect(rect, Color(0.22, 0.75, 0.95, 0.85) if dark_theme else Color(0.10, 0.40, 0.65, 0.9), false, 2.0)
+		_draw_text(titles[i], rect.position + Vector2(18, 35), 19, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18))
+		_draw_text(str(mini(mission_progress[i], goals[i])) + " / " + str(goals[i]) + "     +" + str(rewards[i]) + " ◆", rect.position + Vector2(18, 76), 18, Color(0.4, 0.9, 1.0) if dark_theme else Color(0.04, 0.38, 0.62))
 		var status := ui_text("CLAIM") if mission_progress[i] >= goals[i] and not mission_claimed[i] else (ui_text("CLAIMED") if mission_claimed[i] else ui_text("IN_PROGRESS"))
 		_draw_button(MISSION_CLAIM_RECTS[i], status)
 	_draw_button(MISSION_HOME_RECT, ui_text("HOME"))
 
 func _draw_shop() -> void:
-	_draw_text(ui_text("SHOP"), Vector2(0, 365), 46, Color(0.55, 0.9, 1.0), true)
+	_draw_text(ui_text("SHOP"), Vector2(0, 365), 46, Color(0.02, 0.38, 0.62) if not dark_theme else Color(0.55, 0.9, 1.0), true)
 	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 420), 22, Color(0.35, 0.9, 1.0), true)
 	var names := [ui_text("SKIN_VIOLET"), ui_text("SKIN_GOLD"), ui_text("SKIN_MATRIX")]
 	var prices := [100, 200, 300]
@@ -995,9 +995,9 @@ func _draw_shop() -> void:
 		var owned := unlocked_skins.has(skin_id)
 		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96), true)
 		draw_rect(rect, Color(0.22, 0.75, 0.95, 0.85), false, 2.0)
-		_draw_text(names[i], rect.position + Vector2(22, 44), 23, Color.WHITE)
-		_draw_text(ui_text("OWNED") if owned else str(prices[i]) + " ◆", rect.position + Vector2(22, 82), 18, Color(0.4, 0.9, 1.0))
-		_draw_text(ui_text("EQUIPPED") if player_skin == skin_id else (ui_text("UNLOCKED") if owned else ui_text("BUY")), rect.position + Vector2(420, 66), 18, Color(0.85, 0.65, 1.0))
+		_draw_text(names[i], rect.position + Vector2(22, 44), 23, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18))
+		_draw_text(ui_text("OWNED") if owned else str(prices[i]) + " ◆", rect.position + Vector2(22, 82), 18, Color(0.4, 0.9, 1.0) if dark_theme else Color(0.04, 0.38, 0.62))
+		_draw_text(ui_text("EQUIPPED") if player_skin == skin_id else (ui_text("UNLOCKED") if owned else ui_text("BUY")), rect.position + Vector2(420, 66), 18, Color(0.85, 0.65, 1.0) if dark_theme else Color(0.30, 0.18, 0.55))
 	_draw_button(SHOP_HOME_RECT, ui_text("HOME"))
 
 func _update_mission_progress(index: int, value: int) -> void:
