@@ -267,7 +267,7 @@ func _load_stats() -> void:
 		best = int(cfg.get_value("stats", "best", 0))
 		sound_enabled = bool(cfg.get_value("settings", "sound", true))
 		dark_theme = bool(cfg.get_value("settings", "dark_theme", true))
-		player_skin = clampi(int(cfg.get_value("settings", "player_skin", 0)), 0, 3)
+		player_skin = clampi(int(cfg.get_value("settings", "player_skin", 0)), 0, 6)
 		recent_scores = []
 		for value in cfg.get_value("stats", "recent", []):
 			recent_scores.append(int(value))
@@ -918,6 +918,20 @@ func _draw_player() -> void:
 			draw_arc(player + Vector2(0, -7), 17.0, PI, TAU, 32, Color(0.75, 0.95, 1.0), 5.0)
 			for light_x in [-14.0, 0.0, 14.0]:
 				draw_circle(player + Vector2(light_x, 7), 3.0, Color(1.0, 0.9, 0.42))
+		4: # Violet crystal.
+			var crystal := PackedVector2Array([player + Vector2(0, -31), player + Vector2(22, -4), player + Vector2(12, 27), player + Vector2(-12, 27), player + Vector2(-22, -4)])
+			draw_colored_polygon(crystal, Color(0.72, 0.35, 1.0))
+			draw_polyline(PackedVector2Array([crystal[0], crystal[1], crystal[2], crystal[3], crystal[4], crystal[0]]), Color(0.95, 0.78, 1.0), 3.0)
+			draw_line(player + Vector2(0, -24), player + Vector2(0, 22), Color(0.95, 0.85, 1.0), 3.0)
+		5: # Golden comet.
+			draw_circle(player, 22.0, Color(1.0, 0.68, 0.12))
+			draw_circle(player, 10.0, Color(1.0, 0.94, 0.55))
+			draw_colored_polygon(PackedVector2Array([player + Vector2(-12, 12), player + Vector2(-34, 34), player + Vector2(-7, 24)]), Color(1.0, 0.35, 0.08, 0.9))
+		6: # Matrix pulse.
+			draw_circle(player, 22.0, Color(0.25, 1.0, 0.48))
+			draw_circle(player, 11.0, Color(0.02, 0.15, 0.08))
+			draw_arc(player, 31.0, 0.0, TAU, 48, Color(0.45, 1.0, 0.65), 4.0)
+			draw_line(player + Vector2(-28, 0), player + Vector2(28, 0), Color(0.8, 1.0, 0.85), 2.0)
 
 func _draw_hud() -> void:
 	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
@@ -1002,7 +1016,11 @@ func _claim_mission(index: int) -> void:
 
 func _buy_skin(skin_id: int) -> void:
 	var prices := {4: 100, 5: 200, 6: 300}
-	if not prices.has(skin_id) or unlocked_skins.has(skin_id):
+	if not prices.has(skin_id):
+		return
+	if unlocked_skins.has(skin_id):
+		player_skin = skin_id
+		_save_stats()
 		return
 	var price := int(prices[skin_id])
 	if coins < price:
