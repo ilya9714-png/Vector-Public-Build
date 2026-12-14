@@ -11,8 +11,8 @@ const PLAY_RECT := Rect2(150.0, 690.0, 420.0, 100.0)
 const RESUME_RECT := Rect2(150.0, 620.0, 420.0, 88.0)
 const RESTART_RECT := Rect2(150.0, 730.0, 420.0, 82.0)
 const HOME_RECT := Rect2(150.0, 930.0, 420.0, 82.0)
-const SETTINGS_RECT := Rect2(110.0, 835.0, 500.0, 96.0)
-const SETTINGS_HIT_RECT := Rect2(70.0, 805.0, 580.0, 156.0)
+const SETTINGS_RECT := Rect2(150.0, 820.0, 420.0, 100.0)
+const SETTINGS_HIT_RECT := Rect2(120.0, 800.0, 480.0, 140.0)
 const SOUND_RECT := Rect2(150.0, 555.0, 420.0, 82.0)
 const THEME_RECT := Rect2(150.0, 665.0, 420.0, 82.0)
 const SKIN_RECT := Rect2(150.0, 775.0, 420.0, 82.0)
@@ -154,23 +154,28 @@ func _play_pickup_sound() -> void:
 	pickup_player.play()
 
 func _build_laser_sound() -> AudioStreamWAV:
-	# Original short sci-fi charge-up and energetic beam burst.
+	# New laser signature: a tight power-up click, bright electric crackle,
+	# then a descending focused zap with a short resonant tail.
 	const SAMPLE_RATE := 22050
-	const DURATION := 0.82
+	const DURATION := 0.96
 	var count := int(SAMPLE_RATE * DURATION)
 	var samples := PackedByteArray()
 	samples.resize(count * 2)
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
 		var p := t / DURATION
-		var sweep := 180.0 + 980.0 * p * p
-		var phase := TAU * (180.0 * t + 490.0 * t * p * p)
-		var charge := sin(phase) * (0.25 + 0.55 * p)
-		var beam := sin(TAU * (sweep * 1.7) * t) * exp(-maxf(0.0, t - 0.24) * 2.4)
-		var sub := sin(TAU * (95.0 + 35.0 * sin(TAU * 3.0 * t)) * t)
-		var noise := randf_range(-1.0, 1.0) * exp(-maxf(0.0, t - 0.18) * 8.0)
-		var envelope := minf(1.0, p * 7.0) * (1.0 - 0.22 * p)
-		var value := (charge * 0.30 + beam * 0.36 + sub * 0.16 + noise * 0.10) * envelope
+		var charge_env := exp(-pow((t - 0.105) / 0.075, 2.0))
+		var zap_env := exp(-maxf(0.0, t - 0.20) * 4.8) * clampf((t - 0.16) * 22.0, 0.0, 1.0)
+		var tail_env := exp(-maxf(0.0, t - 0.57) * 11.0)
+		var freq := 1480.0 - 920.0 * clampf((t - 0.18) / 0.48, 0.0, 1.0)
+		var phase := TAU * (freq * t + 210.0 * t * t)
+		var electric := sin(phase) * 0.52 + sin(phase * 2.013) * 0.20 + sin(phase * 3.97) * 0.09
+		var crackle := (sin(TAU * 3170.0 * t) + sin(TAU * 4870.0 * t + 0.7)) * 0.5
+		var click := sin(TAU * 92.0 * t) * exp(-t * 42.0)
+		var tail := sin(TAU * 330.0 * t + sin(TAU * 17.0 * t) * 1.8) * tail_env
+		var noise := randf_range(-1.0, 1.0) * exp(-maxf(0.0, t - 0.18) * 18.0)
+		var value := click * 0.42 + electric * zap_env * 0.58 + crackle * charge_env * 0.22 + noise * zap_env * 0.08 + tail * 0.18
+		value *= 1.0 - 0.18 * p
 		samples.encode_s16(i * 2, int(clampf(value, -0.95, 0.95) * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
@@ -747,13 +752,24 @@ func _draw_player() -> void:
 			draw_colored_polygon(PackedVector2Array([player + Vector2(11, 12), player + Vector2(27, 24), player + Vector2(10, 23)]), Color(1.0, 0.32, 0.48))
 			draw_circle(player + Vector2(0, 3), 7.0, accent)
 			draw_colored_polygon(PackedVector2Array([player + Vector2(-7, 24), player + Vector2(0, 39), player + Vector2(7, 24)]), Color(1.0, 0.55, 0.12))
-		2: # Neon racing car, front toward the top.
-			draw_colored_polygon(PackedVector2Array([player + Vector2(-25, -14), player + Vector2(-17, -27), player + Vector2(17, -27), player + Vector2(25, -14), player + Vector2(22, 23), player + Vector2(-22, 23)]), Color(0.18, 0.82, 1.0))
-			draw_colored_polygon(PackedVector2Array([player + Vector2(-13, -17), player + Vector2(-9, -23), player + Vector2(9, -23), player + Vector2(13, -17), player + Vector2(11, -3), player + Vector2(-11, -3)]), Color(0.04, 0.16, 0.28))
-			draw_rect(Rect2(player + Vector2(-28, -10), Vector2(7, 17)), Color(1.0, 0.35, 0.28), true)
-			draw_rect(Rect2(player + Vector2(21, -10), Vector2(7, 17)), Color(1.0, 0.35, 0.28), true)
-			draw_circle(player + Vector2(-12, 19), 4.0, Color(1.0, 0.9, 0.35))
-			draw_circle(player + Vector2(12, 19), 4.0, Color(1.0, 0.9, 0.35))
+		2: # Clearly readable top-down neon racing car, nose toward the top.
+			# Four visible tyres frame the low, wide body.
+			for wheel_x in [-20.0, 20.0]:
+				for wheel_y in [-17.0, 17.0]:
+					draw_rect(Rect2(player + Vector2(wheel_x - 5.0, wheel_y - 9.0), Vector2(10.0, 18.0)), Color(0.025, 0.035, 0.065), true)
+					draw_rect(Rect2(player + Vector2(wheel_x - 3.0, wheel_y - 6.0), Vector2(6.0, 12.0)), Color(0.25, 0.34, 0.46), true)
+			var car_body := PackedVector2Array([player + Vector2(-14, -31), player + Vector2(14, -31), player + Vector2(23, -18), player + Vector2(25, 16), player + Vector2(18, 28), player + Vector2(-18, 28), player + Vector2(-25, 16), player + Vector2(-23, -18)])
+			draw_colored_polygon(car_body, Color(0.08, 0.72, 0.98))
+			var windshield := PackedVector2Array([player + Vector2(-13, -18), player + Vector2(13, -18), player + Vector2(10, -5), player + Vector2(-10, -5)])
+			draw_colored_polygon(windshield, Color(0.025, 0.13, 0.23))
+			var rear_glass := PackedVector2Array([player + Vector2(-10, 8), player + Vector2(10, 8), player + Vector2(13, 18), player + Vector2(-13, 18)])
+			draw_colored_polygon(rear_glass, Color(0.04, 0.20, 0.31))
+			draw_line(player + Vector2(-17, -25), player + Vector2(17, -25), Color(0.55, 0.96, 1.0), 2.0)
+			draw_circle(player + Vector2(-15, -27), 3.2, Color(1.0, 0.96, 0.62))
+			draw_circle(player + Vector2(15, -27), 3.2, Color(1.0, 0.96, 0.62))
+			draw_rect(Rect2(player + Vector2(-17, 22), Vector2(7, 4)), Color(1.0, 0.18, 0.28), true)
+			draw_rect(Rect2(player + Vector2(10, 22), Vector2(7, 4)), Color(1.0, 0.18, 0.28), true)
+			draw_line(player + Vector2(-19, 0), player + Vector2(19, 0), Color(0.55, 0.95, 1.0, 0.75), 2.0)
 		3: # Compact flying saucer.
 			var saucer := PackedVector2Array()
 			for segment in range(24):
@@ -788,9 +804,9 @@ func _draw_menu() -> void:
 	draw_circle(Vector2(W * 0.5, 565), 25.0, ENERGY_COLOR)
 	_draw_button(PLAY_RECT, ui_text("PLAY"))
 	_draw_button(SETTINGS_RECT, ui_text("SETTINGS"))
-	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 925), 25, Color(0.85, 0.9, 1.0), true)
-	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 975), 18, Color(0.58, 0.68, 0.8), true)
-	_draw_text(ui_text("HOWTO"), Vector2(0, 1080), 18, Color(0.58, 0.68, 0.8), true)
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 975), 25, Color(0.85, 0.9, 1.0), true)
+	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 1022), 18, Color(0.58, 0.68, 0.8), true)
+	_draw_text(ui_text("HOWTO"), Vector2(0, 1100), 18, Color(0.58, 0.68, 0.8), true)
 
 func _draw_settings() -> void:
 	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.55, 0.9, 1.0), true)
