@@ -647,9 +647,9 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		if SOUND_RECT.grow(48.0).has_point(position):
+		if SOUND_RECT.grow(10.0).has_point(position):
 			_set_sound_enabled(not sound_enabled)
-		elif THEME_RECT.grow(48.0).has_point(position):
+		elif THEME_RECT.grow(10.0).has_point(position):
 			dark_theme = not dark_theme
 		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
 			player_skin = 0
@@ -867,10 +867,10 @@ func _draw_menu() -> void:
 	_draw_text(ui_text("HOWTO"), Vector2(0, 1100), 18, Color(0.58, 0.68, 0.8), true)
 
 func _draw_settings() -> void:
-	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.55, 0.9, 1.0), true)
+	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.10, 0.48, 0.70) if not dark_theme else Color(0.55, 0.9, 1.0), true)
 	_draw_button(SOUND_RECT, ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF"))
 	_draw_button(THEME_RECT, ui_text("DARK_THEME") if dark_theme else ui_text("LIGHT_THEME"))
-	_draw_text(ui_text("SKIN"), Vector2(0, 752), 22, Color(0.65, 0.78, 0.92), true)
+	_draw_text(ui_text("SKIN"), Vector2(0, 752), 22, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.65, 0.78, 0.92), true)
 	_draw_skin_option(SKIN_CORE_RECT, _skin_name_at(0), 0)
 	_draw_skin_option(SKIN_ROCKET_RECT, _skin_name_at(1), 1)
 	_draw_skin_option(SKIN_CAR_RECT, _skin_name_at(2), 2)
@@ -883,10 +883,7 @@ func _skin_name_at(index: int) -> String:
 
 func _draw_skin_option(rect: Rect2, label: String, skin_index: int) -> void:
 	var selected := player_skin == skin_index
-	var fill := Color(0.12, 0.34, 0.48, 0.98) if selected else Color(0.08, 0.16, 0.27, 0.96)
-	var outline := Color(0.25, 0.95, 1.0, 1.0) if selected else Color(0.24, 0.43, 0.58, 0.85)
-	draw_rect(rect, fill, true)
-	draw_rect(rect, outline, false, 3.0 if selected else 2.0)
+	var outline := (Color(0.25, 0.95, 1.0, 1.0) if dark_theme else Color(0.04, 0.30, 0.52, 1.0)) if selected else (Color(0.24, 0.43, 0.58, 0.85) if dark_theme else Color(0.35, 0.52, 0.66, 0.85))
 	var fill_color := (Color(0.12, 0.34, 0.48, 0.98) if dark_theme else Color(0.55, 0.78, 0.93, 1.0)) if selected else (Color(0.08, 0.16, 0.27, 0.96) if dark_theme else Color(0.82, 0.90, 0.97, 0.98))
 	var text_color := (Color.WHITE if dark_theme else Color(0.02, 0.10, 0.18)) if selected else (Color(0.72, 0.82, 0.92) if dark_theme else Color(0.12, 0.24, 0.36))
 	draw_rect(rect, fill_color, true)
