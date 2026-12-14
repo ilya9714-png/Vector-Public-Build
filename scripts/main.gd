@@ -59,6 +59,7 @@ var laser_player: AudioStreamPlayer
 var destruction_sound: AudioStreamWAV
 var destruction_player: AudioStreamPlayer
 var music_player: AudioStreamPlayer
+var sound_switch_button: Button
 var player_skin := 0
 var sound_enabled := true
 const dark_theme := true
@@ -97,6 +98,30 @@ func _ready() -> void:
 	destruction_player.volume_db = -4.0
 	destruction_player.stream = destruction_sound
 	add_child(destruction_player)
+	_create_sound_switch_button()
+	queue_redraw()
+
+func _create_sound_switch_button() -> void:
+	# Use a real Godot Control for Android hit testing instead of relying on
+	# manually transformed touch coordinates in the custom _draw() interface.
+	sound_switch_button = Button.new()
+	sound_switch_button.name = "SoundSwitchButton"
+	sound_switch_button.position = SOUND_SWITCH_HIT_RECT.position
+	sound_switch_button.size = SOUND_SWITCH_HIT_RECT.size
+	sound_switch_button.flat = true
+	sound_switch_button.focus_mode = Control.FOCUS_NONE
+	sound_switch_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	for style_name in ["normal", "hover", "pressed", "focus", "disabled"]:
+		sound_switch_button.add_theme_stylebox_override(style_name, StyleBoxEmpty.new())
+	sound_switch_button.pressed.connect(_on_sound_switch_pressed)
+	sound_switch_button.visible = false
+	add_child(sound_switch_button)
+
+func _on_sound_switch_pressed() -> void:
+	if game_state != "settings":
+		return
+	_set_sound_enabled(not sound_enabled)
+	print("VECTOR_SOUND_CONTROL_PRESSED enabled=", sound_enabled)
 	queue_redraw()
 
 func _start_background_music() -> void:
@@ -343,6 +368,8 @@ func _start_game() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	if sound_switch_button != null:
+		sound_switch_button.visible = game_state == "settings"
 	if game_state != "playing":
 		return
 	elapsed += delta
@@ -800,13 +827,9 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		# Handle the switch hit target before the other settings controls.
-		if SOUND_SWITCH_HIT_RECT.has_point(position) or SOUND_RECT.grow(24.0).has_point(position):
-			_set_sound_enabled(not sound_enabled)
-			print("VECTOR_SOUND_SETTING_TAPPED=", sound_enabled, " POSITION=", position)
-			queue_redraw()
-			return
-		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
+		# The sound switch is handled by SoundSwitchButton, a native Control.
+		# Keep custom hit-testing only for the remaining drawn settings actions.
+		if SKIN_CORE_RECT.grow(12.0).has_point(position):
 			player_skin = 0
 		elif SKIN_ROCKET_RECT.grow(12.0).has_point(position):
 			player_skin = 1
