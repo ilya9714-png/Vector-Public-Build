@@ -7,20 +7,20 @@ const PLAYER_SPEED := 760.0
 const LASER_WIDTH := 92.0
 const ENERGY_COLOR := Color(0.20, 0.95, 1.0)
 const PAUSE_RECT := Rect2(548.0, 24.0, 148.0, 92.0)
-const PLAY_RECT := Rect2(150.0, 690.0, 420.0, 100.0)
+const PLAY_RECT := Rect2(150.0, 640.0, 420.0, 82.0)
 const RESUME_RECT := Rect2(150.0, 620.0, 420.0, 88.0)
 const RESTART_RECT := Rect2(150.0, 730.0, 420.0, 82.0)
 const HOME_RECT := Rect2(150.0, 930.0, 420.0, 82.0)
-const SETTINGS_RECT := Rect2(150.0, 820.0, 420.0, 100.0)
-const SETTINGS_HIT_RECT := Rect2(120.0, 800.0, 480.0, 140.0)
+const SETTINGS_RECT := Rect2(150.0, 745.0, 420.0, 82.0)
+const SETTINGS_HIT_RECT := Rect2(120.0, 725.0, 480.0, 122.0)
 const SOUND_RECT := Rect2(150.0, 500.0, 420.0, 82.0)
 const THEME_RECT := Rect2(150.0, 615.0, 420.0, 82.0)
 const SKIN_CORE_RECT := Rect2(18.0, 780.0, 158.0, 88.0)
 const SKIN_ROCKET_RECT := Rect2(194.0, 780.0, 158.0, 88.0)
 const SKIN_CAR_RECT := Rect2(370.0, 780.0, 158.0, 88.0)
 const SKIN_UFO_RECT := Rect2(546.0, 780.0, 158.0, 88.0)
-const MISSIONS_RECT := Rect2(20.0, 930.0, 330.0, 76.0)
-const SHOP_RECT := Rect2(370.0, 930.0, 330.0, 76.0)
+const MISSIONS_RECT := Rect2(150.0, 850.0, 420.0, 82.0)
+const SHOP_RECT := Rect2(150.0, 955.0, 420.0, 82.0)
 const MISSION_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
 const MISSION_CLAIM_RECTS := [Rect2(500.0, 500.0, 170.0, 76.0), Rect2(500.0, 630.0, 170.0, 76.0), Rect2(500.0, 760.0, 170.0, 76.0)]
 const SHOP_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
@@ -950,19 +950,23 @@ func _draw_hud() -> void:
 	_draw_text(ui_text("INSTRUCTION"), Vector2(22, H - 42), 16, Color(0.58, 0.68, 0.8))
 
 func _draw_menu() -> void:
-	_draw_text("PROJECT", Vector2(0, 300), 28, Color(0.58, 0.68, 0.8), true)
-	_draw_text("VECTOR", Vector2(0, 390), 76, Color(0.55, 0.9, 1.0), true)
-	_draw_text(ui_text("TAGLINE"), Vector2(0, 455), 20, Color(0.78, 0.86, 0.96), true)
+	var primary_text := Color(0.08, 0.22, 0.34) if not dark_theme else Color(0.58, 0.68, 0.8)
+	var title_color := Color(0.02, 0.38, 0.62) if not dark_theme else Color(0.55, 0.9, 1.0)
+	var secondary_text := Color(0.16, 0.28, 0.40) if not dark_theme else Color(0.78, 0.86, 0.96)
+	_draw_text("PROJECT", Vector2(0, 300), 28, primary_text, true)
+	_draw_text("VECTOR", Vector2(0, 390), 76, title_color, true)
+	_draw_text(ui_text("TAGLINE"), Vector2(0, 455), 20, secondary_text, true)
 	draw_circle(Vector2(W * 0.5, 565), 54.0, Color(0.15, 0.85, 1.0, 0.12))
 	draw_circle(Vector2(W * 0.5, 565), 25.0, ENERGY_COLOR)
+	# All four primary actions share one centered vertical column.
 	_draw_button(PLAY_RECT, ui_text("PLAY"))
 	_draw_button(SETTINGS_RECT, ui_text("SETTINGS"))
 	_draw_button(MISSIONS_RECT, ui_text("MISSIONS"))
 	_draw_button(SHOP_RECT, ui_text("SHOP"))
-	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 1038), 22, Color(0.35, 0.9, 1.0), true)
-	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 1080), 22, Color(0.85, 0.9, 1.0), true)
-	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 1120), 17, Color(0.58, 0.68, 0.8), true)
-	_draw_text(ui_text("HOWTO"), Vector2(0, 1190), 16, Color(0.58, 0.68, 0.8), true)
+	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 1070), 20, title_color, true)
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 1104), 20, primary_text, true)
+	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 1140), 16, primary_text, true)
+	_draw_text(ui_text("HOWTO"), Vector2(0, 1200), 14, primary_text, true)
 
 func _draw_missions() -> void:
 	_draw_text(ui_text("MISSIONS"), Vector2(0, 365), 46, Color(0.55, 0.9, 1.0), true)
@@ -1093,9 +1097,16 @@ func _recent_text() -> String:
 	return "  •  ".join(values)
 
 func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered := false, center_x := 0.0, center_width := W) -> void:
-	var width := ui_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var x := center_x + (center_width - width) * 0.5 if centered else pos.x
-	draw_string(ui_font, Vector2(x, pos.y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	# Fit single-line labels to the available viewport width instead of letting
+	# long Russian/English strings run into neighboring controls or off-screen.
+	var draw_size := size
+	var available_width := center_width if centered else maxf(80.0, W - pos.x - 24.0)
+	var measured_width := ui_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, draw_size).x
+	if measured_width > available_width:
+		draw_size = maxi(12, int(floor(float(size) * available_width / measured_width)))
+		measured_width = ui_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, draw_size).x
+	var x := center_x + (center_width - measured_width) * 0.5 if centered else pos.x
+	draw_string(ui_font, Vector2(x, pos.y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, draw_size, color)
 
 func ui_text(key: String) -> String:
 	var strings := {
