@@ -413,7 +413,7 @@ func _process(delta: float) -> void:
 		else:
 			laser_debris[i] = fragment
 
-	# Difficulty rises every 600 points; existing and newly spawned hazards speed up together.
+	# Difficulty rises every 500 points; existing and newly spawned hazards speed up together.
 	var difficulty_multiplier := _difficulty_multiplier()
 	if ability_timer > 0.0:
 		ability_timer = maxf(0.0, ability_timer - delta)
@@ -548,7 +548,6 @@ func _activate_skin_ability() -> void:
 			ability_timer = 4.0
 		1: # Rocket: focused laser barrage.
 			laser_flash = 3.0
-			_play_laser_sound()
 			_clear_laser_path()
 		2: # Racing car: slows the obstacle field.
 			ability_timer = 5.0
@@ -562,7 +561,8 @@ func _activate_skin_ability() -> void:
 			grace_remaining = maxf(grace_remaining, 2.8)
 		6: # Matrix: freezes the hazard field.
 			ability_timer = 2.4
-	_play_laser_sound()
+	if player_skin == 1:
+		_play_laser_sound()
 	queue_redraw()
 
 func _fire_super_laser() -> void:
@@ -669,7 +669,7 @@ func _player_hits_hazard(hazard: Dictionary) -> bool:
 	var size: Vector2 = hazard.size
 	var shape: String = hazard.shape
 	if shape == "triangle" or shape == "shard":
-		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, _hazard_polygon(p, size, shape, int(score / 300) % 4))
+		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, _hazard_polygon(p, size, shape, int(score / 1000) % 4))
 	return _circle_rect_hit(player, PLAYER_RADIUS + 5.0, p, size + Vector2(2.0, 2.0))
 
 func _circle_polygon_hit(circle: Vector2, radius: float, polygon: PackedVector2Array) -> bool:
@@ -691,7 +691,7 @@ func _circle_rect_hit(circle: Vector2, radius: float, rect_center: Vector2, rect
 	return circle.distance_squared_to(nearest) <= radius * radius
 
 func _difficulty_multiplier() -> float:
-	var level := int(score / 600)
+	var level := int(score / 500)
 	return minf(1.0 + float(level) * 0.12, 2.2)
 
 func _current_hazard_color() -> Color:
@@ -702,7 +702,7 @@ func _current_hazard_color() -> Color:
 		Color(0.12, 0.88, 0.62), # emerald
 		Color(0.20, 0.62, 1.0) # electric blue
 	]
-	var palette_index := int(score / 300) % palettes.size()
+	var palette_index := int(score / 1000) % palettes.size()
 	return palettes[palette_index]
 
 func _end_game() -> void:
@@ -925,7 +925,7 @@ func _draw_background() -> void:
 
 func _draw_hazard(h: Dictionary) -> void:
 	var hazard_color := _current_hazard_color()
-	var level_shape := int(score / 300) % 4
+	var level_shape := int(score / 1000) % 4
 	var p: Vector2 = h.position
 	var s: Vector2 = h.size
 	var kind: String = h.shape
@@ -953,7 +953,7 @@ func _draw_hazard(h: Dictionary) -> void:
 			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[0]]), hazard_color.lightened(0.35), 3.0)
 
 func _hazard_polygon(p: Vector2, s: Vector2, kind: String, theme_index: int) -> PackedVector2Array:
-	# Every 300-point theme changes the silhouette of triangles AND diamonds.
+	# Every 1000-point theme changes the silhouette of triangles AND diamonds.
 	var points := PackedVector2Array()
 	if kind == "triangle":
 		match theme_index:
@@ -1044,7 +1044,7 @@ func _draw_hud() -> void:
 	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
 	_draw_text(ui_text("SCORE") + "  " + str(score), Vector2(36, 112), 27, Color(0.03, 0.10, 0.18) if not dark_theme else Color.WHITE)
 	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.58, 0.68, 0.8))
-	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 600) + 1), Vector2(36, 184), 17, Color(0.12, 0.28, 0.42) if not dark_theme else Color(0.72, 0.82, 0.96))
+	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 500) + 1), Vector2(36, 184), 17, Color(0.12, 0.28, 0.42) if not dark_theme else Color(0.72, 0.82, 0.96))
 	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(W - 245, 58), 22, Color(0.04, 0.38, 0.62) if not dark_theme else Color(0.35, 0.9, 1.0))
 	if shield_charges > 0:
 		_draw_text("SHIELD " + str(shield_charges), Vector2(W - 245, 90), 16, Color(0.4, 1.0, 0.8))
