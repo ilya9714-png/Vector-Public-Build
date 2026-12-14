@@ -81,12 +81,23 @@ jobs:
           test -d "$ANDROID_HOME/platforms/android-34"
           test -d "$ANDROID_HOME/ndk/23.2.8568313"
           test -d "$ANDROID_HOME/cmake/3.10.2.4988404"
-      - name: Create temporary debug signing key
+      - name: Configure persistent Android signing key
+        env:
+          VECTOR_KEYSTORE_BASE64: ${{ secrets.VECTOR_KEYSTORE_BASE64 }}
+          VECTOR_KEYSTORE_PASSWORD: ${{ secrets.VECTOR_KEYSTORE_PASSWORD }}
+        shell: bash
         run: |
-          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          sed -i '/custom_template\\/release=""/a keystore/debug="'$HOME'/.android/debug.keystore"\\nkeystore/debug_user="androiddebugkey"\\nkeystore/debug_password="android"' export_presets.cfg
+          if [ -n "$VECTOR_KEYSTORE_BASE64" ] && [ -n "$VECTOR_KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$VECTOR_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            STORE_PASSWORD="$VECTOR_KEYSTORE_PASSWORD"
+          else
+            echo "Persistent signing secrets are not configured; creating a temporary key. APK upgrades will require reinstalling."
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            STORE_PASSWORD=android
+          fi
+          sed -i '/custom_template\\/release=""/a keystore/debug="'$HOME'/.android/debug.keystore"\\nkeystore/debug_user="androiddebugkey"\\nkeystore/debug_password="'$STORE_PASSWORD'"' export_presets.cfg
           test -s "$HOME/.android/debug.keystore"
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass "$STORE_PASSWORD" -alias androiddebugkey
       - name: Import project resources
         run: godot --headless --path . --editor --quit
       - name: Export debug APK
