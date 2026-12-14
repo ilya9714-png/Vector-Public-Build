@@ -1,0 +1,689 @@
+extends Node2D
+
+const W := 720.0
+const H := 1280.0
+const PLAYER_RADIUS := 19.0
+const PLAYER_SPEED := 760.0
+const LASER_WIDTH := 92.0
+const ENERGY_COLOR := Color(0.20, 0.95, 1.0)
+const PAUSE_RECT := Rect2(548.0, 24.0, 148.0, 92.0)
+const PLAY_RECT := Rect2(150.0, 690.0, 420.0, 100.0)
+const RESUME_RECT := Rect2(150.0, 620.0, 420.0, 88.0)
+const RESTART_RECT := Rect2(150.0, 730.0, 420.0, 82.0)
+const HOME_RECT := Rect2(150.0, 840.0, 420.0, 76.0)
+const CORE_COLOR := Color(1.0, 0.62, 0.16)
+const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
+
+var player := Vector2(W * 0.5, H * 0.72)
+var target := Vector2(W * 0.5, H * 0.72)
+var hazards: Array[Dictionary] = []
+var energy_orbs: Array[Dictionary] = []
+var super_orbs: Array[Dictionary] = []
+var laser_debris: Array[Dictionary] = []
+var laser_flash := 0.0
+var next_super_score := 500
+var elapsed := 0.0
+var score := 0
+var best := 0
+var combo := 0
+var combo_timer := 0.0
+var spawn_clock := 0.0
+var energy_clock := 0.0
+var grace_remaining := 0.0
+var game_state := "menu" # menu, playing, paused, game_over
+var dragging := false
+var active_touch_id := -1
+var language := "en"
+var ui_font: Font
+var pickup_sound: AudioStreamWAV
+var pickup_player: AudioStreamPlayer
+var recent_scores: Array[int] = []
+
+func _ready() -> void:
+	language = "ru" if OS.get_locale_language() == "ru" else "en"
+	ui_font = ThemeDB.fallback_font
+	_load_stats()
+	_start_background_music()
+	pickup_sound = _build_pickup_sound()
+	pickup_player = AudioStreamPlayer.new()
+	pickup_player.name = "PickupSound"
+	pickup_player.volume_db = -5.0
+	add_child(pickup_player)
+	queue_redraw()
+
+func _start_background_music() -> void:
+	var music_stream := _build_background_music()
+	if music_stream == null:
+		push_warning("Vector background music could not be initialized.")
+		return
+	var music_player := AudioStreamPlayer.new()
+	music_player.name = "BackgroundMusic"
+	music_player.stream = music_stream
+	music_player.volume_db = -17.0
+	add_child(music_player)
+	music_player.play()
+	print("VECTOR_MUSIC_PLAYBACK_STATE=", music_player.playing)
+
+func _build_background_music() -> AudioStreamWAV:
+	# A small original synth loop is generated locally: no network, permissions,
+	# external audio plugin, or imported media is required at app startup.
+	const SAMPLE_RATE := 11025
+	const TEMPO := 118.0
+	const BEATS := 16.0
+	var sample_count := int(SAMPLE_RATE * BEATS * 60.0 / TEMPO)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	var roots := [57.0, 53.0, 60.0, 55.0]
+	var arp := [12.0, 16.0, 19.0, 23.0, 19.0, 16.0, 14.0, 7.0]
+	for i in range(sample_count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var beat_position := t * TEMPO / 60.0
+		var bar_index := int(floor(beat_position / 4.0)) % 4
+		var root: float = float(roots[bar_index])
+		var bass_hz := 440.0 * pow(2.0, (root - 12.0 - 69.0) / 12.0)
+		var pad_hz := 440.0 * pow(2.0, (root + 12.0 - 69.0) / 12.0)
+		var step_index := int(floor(beat_position * 2.0)) % 8
+		var melody_midi: float = root + 12.0 + float(arp[step_index])
+		var melody_hz := 440.0 * pow(2.0, (melody_midi - 69.0) / 12.0)
+		var step_phase := fposmod(beat_position * 2.0, 1.0)
+		var pluck_envelope := exp(-step_phase * 5.0)
+		var beat_phase := fposmod(beat_position, 1.0)
+		var bass_envelope := 0.72 + 0.28 * exp(-beat_phase * 3.0)
+		var value := 0.18 * sin(TAU * bass_hz * t) * bass_envelope
+		value += 0.055 * sin(TAU * pad_hz * t + 0.35 * sin(TAU * 0.22 * t))
+		value += 0.095 * (sin(TAU * melody_hz * t) + 0.22 * sin(TAU * melody_hz * 2.01 * t)) * pluck_envelope
+		value = clampf(value, -0.92, 0.92)
+		samples.encode_s16(i * 2, int(value * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = samples
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = sample_count
+	return stream
+
+func _build_pickup_sound() -> AudioStreamWAV:
+	# Short original liquid "blup" synthesized locally.
+	const SAMPLE_RATE := 22050
+	const DURATION := 0.19
+	var count := int(SAMPLE_RATE * DURATION)
+	var samples := PackedByteArray()
+	samples.resize(count * 2)
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var progress := t / DURATION
+		var frequency := 620.0 - 300.0 * progress + 42.0 * sin(TAU * 9.0 * t)
+		var envelope := pow(1.0 - progress, 2.2)
+		var value := (sin(TAU * frequency * t) * 0.72 + sin(TAU * frequency * 2.15 * t) * 0.18) * envelope * 0.55
+		samples.encode_s16(i * 2, int(clampf(value, -0.95, 0.95) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = samples
+	return stream
+
+func _play_pickup_sound() -> void:
+	if pickup_player == null or pickup_sound == null:
+		return
+	pickup_player.stream = pickup_sound
+	pickup_player.play()
+
+func _load_stats() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://vector.cfg") == OK:
+		best = int(cfg.get_value("stats", "best", 0))
+		recent_scores = []
+		for value in cfg.get_value("stats", "recent", []):
+			recent_scores.append(int(value))
+
+func _save_stats() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("stats", "best", best)
+	cfg.set_value("stats", "recent", recent_scores.slice(0, 5))
+	cfg.save("user://vector.cfg")
+
+func _start_game() -> void:
+	player = Vector2(W * 0.5, H * 0.73)
+	target = player
+	hazards.clear()
+	energy_orbs.clear()
+	super_orbs.clear()
+	laser_debris.clear()
+	laser_flash = 0.0
+	next_super_score = 500
+	elapsed = 0.0
+	score = 0
+	combo = 0
+	combo_timer = 0.0
+	spawn_clock = 1.25
+	energy_clock = 2.4
+	grace_remaining = 1.8
+	game_state = "playing"
+	dragging = false
+	active_touch_id = -1
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	if game_state != "playing":
+		return
+	elapsed += delta
+	grace_remaining = maxf(0.0, grace_remaining - delta)
+	combo_timer = maxf(0.0, combo_timer - delta)
+	if combo_timer <= 0.0:
+		combo = 0
+	laser_flash = maxf(0.0, laser_flash - delta)
+	if score >= next_super_score and super_orbs.is_empty():
+		_spawn_super_orb()
+		next_super_score += 500
+	# Keep the controlled core above the finger so the thumb never hides it.
+	var direction := target - player
+	if direction.length() > 2.0:
+		player += direction.normalized() * minf(direction.length(), PLAYER_SPEED * delta)
+	player.x = clampf(player.x, 42.0, W - 42.0)
+	player.y = clampf(player.y, 240.0, H - 170.0)
+
+	spawn_clock -= delta
+	if spawn_clock <= 0.0:
+		_spawn_pattern()
+		spawn_clock = maxf(0.43, 1.05 - elapsed * 0.009) * randf_range(0.82, 1.18)
+	energy_clock -= delta
+	if energy_clock <= 0.0:
+		_spawn_energy()
+		energy_clock = randf_range(2.0, 3.0)
+
+	# Survival points plus a temporary combo multiplier reward risky collections.
+	if int(elapsed * 2.0) > int((elapsed - delta) * 2.0):
+		score += 1 + mini(combo, 4)
+	# Laser debris is visual-only: fragments fly away from the beam and fade out.
+	for i in range(laser_debris.size() - 1, -1, -1):
+		var fragment: Dictionary = laser_debris[i]
+		fragment.position += fragment.velocity * delta
+		fragment.rotation = float(fragment.rotation) + float(fragment.spin) * delta
+		fragment.life = float(fragment.life) - delta
+		if float(fragment.life) <= 0.0:
+			laser_debris.remove_at(i)
+		else:
+			laser_debris[i] = fragment
+
+	# Difficulty rises every 500 points; existing and newly spawned hazards speed up together.
+	var difficulty_multiplier := _difficulty_multiplier()
+	# Move hazards first. Shards retain their base velocity while movement scales with difficulty.
+	for i in range(hazards.size() - 1, -1, -1):
+		var h: Dictionary = hazards[i]
+		if h.shape == "shard":
+			var shard_velocity: Vector2 = h.get("velocity", Vector2(0.0, float(h.speed)))
+			h.position += shard_velocity * delta * difficulty_multiplier
+			h.velocity = shard_velocity
+		else:
+			h.position.y += float(h.speed) * delta * difficulty_multiplier
+		hazards[i] = h
+	_resolve_shard_collisions()
+	for i in range(hazards.size() - 1, -1, -1):
+		var h: Dictionary = hazards[i]
+		if grace_remaining <= 0.0 and _player_hits_hazard(h):
+			_end_game()
+			return
+		if h.position.y > H + 100.0 or h.position.x < -160.0 or h.position.x > W + 160.0:
+			hazards.remove_at(i)
+
+	# Energy orbs are solid bodies too: they bounce off obstacle faces instead of
+	# passing through them. Their vertical speed is preserved unless they hit a
+	# horizontal face.
+	for i in range(super_orbs.size() - 1, -1, -1):
+		var super_orb: Dictionary = super_orbs[i]
+		super_orb.position.y += float(super_orb.speed) * delta
+		super_orbs[i] = super_orb
+		if player.distance_to(super_orb.position) < PLAYER_RADIUS + 22.0:
+			_fire_super_laser()
+			super_orbs.remove_at(i)
+			continue
+		if super_orb.position.y > H + 45.0:
+			super_orbs.remove_at(i)
+
+	for i in range(energy_orbs.size() - 1, -1, -1):
+		var orb: Dictionary = energy_orbs[i]
+		var orb_velocity: Vector2 = orb.get("velocity", Vector2(0.0, float(orb.speed)))
+		var next_position: Vector2 = orb.position + orb_velocity * delta
+		for h in hazards:
+			var normal := _circle_aabb_normal(next_position, 17.0, h.position, h.size)
+			if normal != Vector2.ZERO:
+				next_position += normal * 2.0
+				var obstacle_velocity := Vector2(0.0, float(h.speed))
+				if h.shape == "shard":
+					obstacle_velocity = h.velocity
+				var relative_velocity := orb_velocity - obstacle_velocity
+				if relative_velocity.dot(normal) < 0.0:
+					relative_velocity = relative_velocity.bounce(normal) * 0.72
+					orb_velocity = relative_velocity + obstacle_velocity
+		orb.position = next_position
+		orb.velocity = orb_velocity
+		energy_orbs[i] = orb
+		if player.distance_to(orb.position) < PLAYER_RADIUS + 18.0:
+			combo += 1
+			combo_timer = 4.0
+			score += 15 * mini(combo, 5)
+			_play_pickup_sound()
+			energy_orbs.remove_at(i)
+			continue
+		if orb.position.y > H + 40.0:
+			energy_orbs.remove_at(i)
+	queue_redraw()
+
+func _spawn_pattern() -> void:
+	var speed := randf_range(310.0, 390.0) + elapsed * 2.8
+	var kind := randi_range(0, 2)
+	if kind == 0:
+		var width := randf_range(80.0, 145.0)
+		var x := randf_range(65.0 + width * 0.5, W - 65.0 - width * 0.5)
+		_add_hazard(Vector2(x, -70.0), Vector2(width, randf_range(28.0, 48.0)), speed, "bar")
+	elif kind == 1:
+		# Twin walls create a narrow passage to thread through.
+		var gap_center := randf_range(190.0, 530.0)
+		var gap := randf_range(150.0, 205.0)
+		var left_width := maxf(45.0, gap_center - gap * 0.5)
+		var right_start := gap_center + gap * 0.5
+		_add_hazard(Vector2(left_width * 0.5, -62.0), Vector2(left_width, 34.0), speed * 0.92, "block")
+		var right_width := W - right_start
+		_add_hazard(Vector2(right_start + right_width * 0.5, -62.0), Vector2(right_width, 34.0), speed * 0.92, "block")
+	else:
+		var x := randf_range(100.0, W - 100.0)
+		_add_hazard(Vector2(x, -75.0), Vector2(118.0, 82.0), speed * 0.88, "triangle")
+		if elapsed > 12.0:
+			_add_hazard(Vector2(clampf(x + randf_range(-210.0, 210.0), 70.0, W - 70.0), -230.0), Vector2(72.0, 58.0), speed * 1.05, "shard")
+
+func _add_hazard(pos: Vector2, size: Vector2, speed: float, shape: String) -> void:
+	var hazard := {"position": pos, "size": size, "speed": speed, "shape": shape}
+	if shape == "shard":
+		# Shards drift sideways as they fall; impacts will reflect this velocity.
+		hazard["velocity"] = Vector2(randf_range(-115.0, 115.0), speed * 1.05)
+	hazards.append(hazard)
+
+func _spawn_energy() -> void:
+	energy_orbs.append({
+		"position": Vector2(randf_range(55.0, W - 55.0), -35.0),
+		"speed": randf_range(250.0, 320.0),
+		"velocity": Vector2(0.0, randf_range(250.0, 320.0))
+	})
+
+func _spawn_super_orb() -> void:
+	super_orbs.append({
+		"position": Vector2(randf_range(90.0, W - 90.0), -42.0),
+		"speed": randf_range(230.0, 285.0)
+	})
+
+func _fire_super_laser() -> void:
+	# The super orb clears every obstacle ahead of the player, across the playfield.
+	laser_flash = 0.32
+	var cleared := 0
+	for i in range(hazards.size() - 1, -1, -1):
+		var hazard: Dictionary = hazards[i]
+		if float(hazard.position.y) >= player.y:
+			continue
+		cleared += 1
+		var center: Vector2 = hazard.position
+		var half: Vector2 = hazard.size * 0.5
+		# Forward is toward the top of the screen: burn only obstacles in the beam corridor.
+		if absf(center.x - player.x) > LASER_WIDTH * 0.5 + half.x:
+			continue
+		var shard_count := 6
+		for piece in range(shard_count):
+			var angle := TAU * float(piece) / float(shard_count) + randf_range(-0.22, 0.22)
+			var direction := Vector2(cos(angle), sin(angle))
+			laser_debris.append({
+				"position": center + Vector2(randf_range(-half.x * 0.45, half.x * 0.45), randf_range(-half.y * 0.45, half.y * 0.45)),
+				"velocity": direction * randf_range(150.0, 390.0) + Vector2(0.0, -100.0),
+				"rotation": randf_range(0.0, TAU),
+				"spin": randf_range(-9.0, 9.0),
+				"life": randf_range(0.42, 0.78),
+				"size": randf_range(5.0, 12.0)
+			})
+		hazards.remove_at(i)
+	if cleared > 0:
+		score += cleared * 10
+		combo = mini(combo + cleared, 5)
+		combo_timer = 4.0
+	print("VECTOR_SUPER_LASER_CLEARED=", cleared)
+	queue_redraw()
+
+func _resolve_shard_collisions() -> void:
+	for i in range(hazards.size()):
+		if hazards[i].shape != "shard":
+			continue
+		var shard: Dictionary = hazards[i]
+		var shard_velocity: Vector2 = shard.velocity
+		for j in range(hazards.size()):
+			if i == j:
+				continue
+			var obstacle: Dictionary = hazards[j]
+			var overlap_x := (float(shard.size.x) + float(obstacle.size.x)) * 0.5 - absf(shard.position.x - obstacle.position.x)
+			var overlap_y := (float(shard.size.y) + float(obstacle.size.y)) * 0.5 - absf(shard.position.y - obstacle.position.y)
+			if overlap_x <= 0.0 or overlap_y <= 0.0:
+				continue
+			var normal := Vector2.ZERO
+			if overlap_x < overlap_y:
+				normal.x = signf(shard.position.x - obstacle.position.x)
+				if is_zero_approx(normal.x):
+					normal.x = -signf(shard_velocity.x) if not is_zero_approx(shard_velocity.x) else 1.0
+				shard.position.x += normal.x * (overlap_x + 0.5)
+			else:
+				normal.y = signf(shard.position.y - obstacle.position.y)
+				if is_zero_approx(normal.y):
+					normal.y = -1.0
+				shard.position.y += normal.y * (overlap_y + 0.5)
+			var obstacle_velocity := Vector2.ZERO
+			if obstacle.shape == "shard":
+				obstacle_velocity = obstacle.velocity
+			else:
+				obstacle_velocity.y = float(obstacle.speed)
+			var relative_velocity := shard_velocity - obstacle_velocity
+			if relative_velocity.dot(normal) < 0.0:
+				relative_velocity = relative_velocity.bounce(normal) * 0.82
+				shard_velocity = relative_velocity + obstacle_velocity
+		shard.velocity = shard_velocity
+		hazards[i] = shard
+
+func _circle_aabb_normal(circle: Vector2, radius: float, rect_center: Vector2, rect_size: Vector2) -> Vector2:
+	var half := rect_size * 0.5
+	var nearest := Vector2(
+		clampf(circle.x, rect_center.x - half.x, rect_center.x + half.x),
+		clampf(circle.y, rect_center.y - half.y, rect_center.y + half.y)
+	)
+	var offset := circle - nearest
+	if offset.length_squared() > radius * radius:
+		return Vector2.ZERO
+	if offset.length_squared() > 0.0001:
+		return offset.normalized()
+	var distances := [
+		absf(circle.x - (rect_center.x - half.x)),
+		absf((rect_center.x + half.x) - circle.x),
+		absf(circle.y - (rect_center.y - half.y)),
+		absf((rect_center.y + half.y) - circle.y)
+	]
+	var side: int = distances.find(distances.min())
+	match side:
+		0: return Vector2.LEFT
+		1: return Vector2.RIGHT
+		2: return Vector2.UP
+		_: return Vector2.DOWN
+
+func _player_hits_hazard(hazard: Dictionary) -> bool:
+	var p: Vector2 = hazard.position
+	var size: Vector2 = hazard.size
+	var shape: String = hazard.shape
+	if shape == "triangle":
+		var triangle := PackedVector2Array([
+			p + Vector2(0.0, -size.y * 0.5),
+			p + Vector2(size.x * 0.5, size.y * 0.5),
+			p + Vector2(-size.x * 0.5, size.y * 0.5)
+		])
+		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, triangle)
+	if shape == "shard":
+		var diamond := PackedVector2Array([
+			p + Vector2(0.0, -size.y * 0.5),
+			p + Vector2(size.x * 0.5, 0.0),
+			p + Vector2(0.0, size.y * 0.5),
+			p + Vector2(-size.x * 0.5, 0.0)
+		])
+		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, diamond)
+	return _circle_rect_hit(player, PLAYER_RADIUS + 5.0, p, size + Vector2(2.0, 2.0))
+
+func _circle_polygon_hit(circle: Vector2, radius: float, polygon: PackedVector2Array) -> bool:
+	if Geometry2D.is_point_in_polygon(circle, polygon):
+		return true
+	for i in range(polygon.size()):
+		var a: Vector2 = polygon[i]
+		var b: Vector2 = polygon[(i + 1) % polygon.size()]
+		var edge := b - a
+		var t := clampf((circle - a).dot(edge) / maxf(edge.length_squared(), 0.0001), 0.0, 1.0)
+		var closest := a + edge * t
+		if circle.distance_squared_to(closest) <= radius * radius:
+			return true
+	return false
+
+func _circle_rect_hit(circle: Vector2, radius: float, rect_center: Vector2, rect_size: Vector2) -> bool:
+	# Inclusive tangency: the run ends on the first frame the visible player rim touches a hazard.
+	var nearest := Vector2(clampf(circle.x, rect_center.x - rect_size.x * 0.5, rect_center.x + rect_size.x * 0.5), clampf(circle.y, rect_center.y - rect_size.y * 0.5, rect_center.y + rect_size.y * 0.5))
+	return circle.distance_squared_to(nearest) <= radius * radius
+
+func _difficulty_multiplier() -> float:
+	var level := int(score / 500)
+	return minf(1.0 + float(level) * 0.12, 2.2)
+
+func _current_hazard_color() -> Color:
+	var palettes: Array[Color] = [
+		Color(1.0, 0.22, 0.38), # crimson
+		Color(1.0, 0.55, 0.12), # amber
+		Color(0.72, 0.35, 1.0), # violet
+		Color(0.12, 0.88, 0.62), # emerald
+		Color(0.20, 0.62, 1.0) # electric blue
+	]
+	var palette_index := int(score / 500) % palettes.size()
+	return palettes[palette_index]
+
+func _end_game() -> void:
+	game_state = "game_over"
+	dragging = false
+	recent_scores.push_front(score)
+	if recent_scores.size() > 5:
+		recent_scores.resize(5)
+	if score > best:
+		best = score
+	_save_stats()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch := make_input_local(event) as InputEventScreenTouch
+		if event.pressed:
+			# Track one finger only; extra fingers cannot steal control.
+			if active_touch_id == -1:
+				active_touch_id = touch.index
+				_handle_press(touch.position)
+		else:
+			if touch.index == active_touch_id:
+				active_touch_id = -1
+				dragging = false
+	elif event is InputEventScreenDrag:
+		var drag := make_input_local(event) as InputEventScreenDrag
+		if dragging and game_state == "playing" and drag.index == active_touch_id:
+			_set_target(drag.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var click := make_input_local(event) as InputEventMouseButton
+		if event.pressed:
+			_handle_press(click.position)
+		else:
+			dragging = false
+			active_touch_id = -1
+	elif event is InputEventMouseMotion and dragging and game_state == "playing":
+		var motion := make_input_local(event) as InputEventMouseMotion
+		_set_target(motion.position)
+
+func _pause_game() -> void:
+	if game_state != "playing":
+		return
+	game_state = "paused"
+	dragging = false
+	active_touch_id = -1
+	queue_redraw()
+
+func _resume_game() -> void:
+	if game_state != "paused":
+		return
+	game_state = "playing"
+	dragging = false
+	active_touch_id = -1
+	grace_remaining = maxf(grace_remaining, 0.65)
+	queue_redraw()
+
+func _set_target(pointer: Vector2) -> void:
+	target = Vector2(pointer.x, pointer.y - 135.0)
+	target.x = clampf(target.x, 42.0, W - 42.0)
+	target.y = clampf(target.y, 250.0, H - 175.0)
+
+func _handle_press(position: Vector2) -> void:
+	if game_state == "menu":
+		if PLAY_RECT.has_point(position):
+			_start_game()
+		return
+	if game_state == "playing":
+		if PAUSE_RECT.has_point(position):
+			_pause_game()
+			return
+		dragging = true
+		_set_target(position)
+		return
+	if game_state == "paused":
+		if RESUME_RECT.has_point(position):
+			_resume_game()
+		elif RESTART_RECT.has_point(position):
+			_start_game()
+		elif HOME_RECT.has_point(position):
+			game_state = "menu"
+			active_touch_id = -1
+		queue_redraw()
+		return
+	if game_state == "game_over":
+		if RESTART_RECT.has_point(position):
+			_start_game()
+		elif HOME_RECT.has_point(position):
+			game_state = "menu"
+			queue_redraw()
+		return
+
+func _draw() -> void:
+	_draw_background()
+	if game_state == "menu":
+		_draw_menu()
+		return
+	for h in hazards:
+		_draw_hazard(h)
+	for orb in energy_orbs:
+		var p: Vector2 = orb.position
+		draw_circle(p, 17.0, ENERGY_COLOR)
+		draw_circle(p, 26.0, Color(0.2, 0.95, 1.0, 0.14))
+	for super_orb in super_orbs:
+		var sp: Vector2 = super_orb.position
+		draw_circle(sp, 31.0, Color(1.0, 0.18, 0.72, 0.18))
+		draw_circle(sp, 22.0, Color(1.0, 0.22, 0.72))
+		draw_arc(sp, 28.0, 0.0, TAU, 48, Color(0.55, 0.92, 1.0), 4.0)
+		draw_line(sp + Vector2(-11, 0), sp + Vector2(11, 0), Color.WHITE, 3.0)
+		draw_line(sp + Vector2(0, -11), sp + Vector2(0, 11), Color.WHITE, 3.0)
+	for fragment in laser_debris:
+		var fp: Vector2 = fragment.position
+		var fs: float = float(fragment.size)
+		var points := PackedVector2Array([fp + Vector2(0, -fs), fp + Vector2(fs * 0.75, fs * 0.45), fp + Vector2(-fs * 0.6, fs * 0.7)])
+		draw_colored_polygon(points, Color(1.0, 0.55, 0.18, clampf(float(fragment.life) * 1.8, 0.0, 1.0)))
+	if laser_flash > 0.0:
+		var beam_rect := Rect2(player.x - LASER_WIDTH * 0.5, 0.0, LASER_WIDTH, player.y - 20.0)
+		draw_rect(beam_rect, Color(0.2, 0.9, 1.0, 0.10))
+		draw_line(Vector2(player.x, player.y - 20.0), Vector2(player.x, 0.0), Color(0.45, 0.95, 1.0, 0.95), 14.0)
+		draw_line(Vector2(player.x - 15.0, player.y - 20.0), Vector2(player.x - 15.0, 0.0), Color(0.75, 0.98, 1.0, 0.65), 3.0)
+		draw_line(Vector2(player.x + 15.0, player.y - 20.0), Vector2(player.x + 15.0, 0.0), Color(0.75, 0.98, 1.0, 0.65), 3.0)
+	_draw_player()
+	_draw_hud()
+	if grace_remaining > 0.0 and game_state == "playing":
+		_draw_text(ui_text("READY"), Vector2(0, H * 0.29), 22, Color(0.55, 0.9, 1.0), true)
+	if game_state == "paused":
+		_draw_pause_overlay()
+	elif game_state == "game_over":
+		_draw_game_over()
+
+func _draw_background() -> void:
+	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.018, 0.025, 0.055), true)
+	for x in range(0, int(W) + 1, 60):
+		draw_line(Vector2(x, 0), Vector2(x, H), Color(0.12, 0.2, 0.32, 0.16), 1.0)
+	for y in range(0, int(H) + 1, 60):
+		draw_line(Vector2(0, y), Vector2(W, y), Color(0.12, 0.2, 0.32, 0.16), 1.0)
+
+func _draw_hazard(h: Dictionary) -> void:
+	var hazard_color := _current_hazard_color()
+	var p: Vector2 = h.position
+	var s: Vector2 = h.size
+	var kind: String = h.shape
+	if kind == "triangle":
+		var points := PackedVector2Array([p + Vector2(0, -s.y * 0.5), p + Vector2(s.x * 0.5, s.y * 0.5), p + Vector2(-s.x * 0.5, s.y * 0.5)])
+		draw_colored_polygon(points, hazard_color)
+		draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[0]]), hazard_color.lightened(0.35), 3.0)
+	elif kind == "shard":
+		var points := PackedVector2Array([p + Vector2(0, -s.y * 0.5), p + Vector2(s.x * 0.5, 0), p + Vector2(0, s.y * 0.5), p + Vector2(-s.x * 0.5, 0)])
+		draw_colored_polygon(points, hazard_color)
+		draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), hazard_color.lightened(0.35), 2.0)
+	else:
+		draw_rect(Rect2(p - s * 0.5, s), hazard_color, true)
+		draw_rect(Rect2(p - s * 0.5, s), hazard_color.lightened(0.35), false, 2.0)
+
+func _draw_player() -> void:
+	draw_circle(player, 39.0, CORE_GLOW)
+	draw_circle(player, PLAYER_RADIUS, CORE_COLOR)
+	draw_circle(player, 8.0, Color(1.0, 0.92, 0.72))
+	draw_arc(player, PLAYER_RADIUS + 5.0, 0.0, TAU, 48, Color(1.0, 0.82, 0.48, 0.9), 2.5)
+
+func _draw_hud() -> void:
+	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
+	_draw_text(ui_text("SCORE") + "  " + str(score), Vector2(36, 112), 27, Color.WHITE)
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.58, 0.68, 0.8))
+	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 500) + 1), Vector2(36, 184), 17, Color(0.72, 0.82, 0.96))
+	if combo > 1:
+		_draw_text("COMBO x" + str(mini(combo, 5)), Vector2(36, 222), 21, Color(0.85, 0.55, 1.0))
+	if not super_orbs.is_empty():
+		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, Color(1.0, 0.42, 0.82))
+	draw_rect(PAUSE_RECT, Color(0.12, 0.2, 0.32, 0.8), true)
+	draw_rect(PAUSE_RECT, Color(0.35, 0.75, 0.95, 0.8), false, 2.0)
+	_draw_text("Ⅱ", PAUSE_RECT.position + Vector2(0, 49), 30, Color.WHITE, true, PAUSE_RECT.position.x, PAUSE_RECT.size.x)
+	_draw_text(ui_text("INSTRUCTION"), Vector2(22, H - 42), 16, Color(0.58, 0.68, 0.8))
+
+func _draw_menu() -> void:
+	_draw_text("PROJECT", Vector2(0, 300), 28, Color(0.58, 0.68, 0.8), true)
+	_draw_text("VECTOR", Vector2(0, 390), 76, Color(0.55, 0.9, 1.0), true)
+	_draw_text(ui_text("TAGLINE"), Vector2(0, 455), 20, Color(0.78, 0.86, 0.96), true)
+	draw_circle(Vector2(W * 0.5, 565), 54.0, Color(0.15, 0.85, 1.0, 0.12))
+	draw_circle(Vector2(W * 0.5, 565), 25.0, ENERGY_COLOR)
+	_draw_button(PLAY_RECT, ui_text("PLAY"))
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 855), 25, Color(0.85, 0.9, 1.0), true)
+	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 905), 18, Color(0.58, 0.68, 0.8), true)
+	_draw_text(ui_text("HOWTO"), Vector2(0, 1030), 18, Color(0.58, 0.68, 0.8), true)
+
+func _draw_pause_overlay() -> void:
+	_draw_overlay()
+	_draw_text(ui_text("PAUSED"), Vector2(0, 430), 50, Color(0.55, 0.9, 1.0), true)
+	_draw_button(RESUME_RECT, ui_text("RESUME"))
+	_draw_button(RESTART_RECT, ui_text("RESTART"))
+	_draw_button(HOME_RECT, ui_text("HOME"))
+
+func _draw_game_over() -> void:
+	_draw_overlay()
+	_draw_text(ui_text("GAME_OVER"), Vector2(0, 420), 45, Color(1.0, 0.35, 0.5), true)
+	_draw_text(ui_text("FINAL") + "  " + str(score), Vector2(0, 490), 30, Color.WHITE, true)
+	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 535), 22, Color(0.65, 0.75, 0.9), true)
+	_draw_button(RESTART_RECT, ui_text("RETRY"))
+	_draw_button(HOME_RECT, ui_text("HOME"))
+
+func _draw_overlay() -> void:
+	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.005, 0.01, 0.025, 0.84), true)
+
+func _draw_button(rect: Rect2, label: String) -> void:
+	draw_rect(rect, Color(0.10, 0.25, 0.38, 0.96), true)
+	draw_rect(rect, Color(0.25, 0.85, 1.0, 0.9), false, 3.0)
+	_draw_text(label, rect.position + Vector2(0, rect.size.y * 0.62), 27, Color.WHITE, true, rect.position.x, rect.size.x)
+
+func _recent_text() -> String:
+	if recent_scores.is_empty():
+		return "—"
+	var values: Array[String] = []
+	for value in recent_scores:
+		values.append(str(value))
+	return "  •  ".join(values)
+
+func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered := false, center_x := 0.0, center_width := W) -> void:
+	var width := ui_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var x := center_x + (center_width - width) * 0.5 if centered else pos.x
+	draw_string(ui_font, Vector2(x, pos.y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+func ui_text(key: String) -> String:
+	var strings := {
+		"en": {"SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY"},
+		"ru": {"SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ"}
+	}
+	return strings[language].get(key, key)
