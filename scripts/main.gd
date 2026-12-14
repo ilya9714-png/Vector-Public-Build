@@ -36,6 +36,7 @@ var super_orbs: Array[Dictionary] = []
 var laser_debris: Array[Dictionary] = []
 var laser_flash := 0.0
 var next_super_score := 500
+var next_crystal_reward_score := 150
 var elapsed := 0.0
 var score := 0
 var best := 0
@@ -72,6 +73,7 @@ func _ready() -> void:
 	ui_font = ThemeDB.fallback_font
 	_load_stats()
 	_start_background_music()
+	AudioServer.set_bus_mute(0, not sound_enabled)
 	pickup_sound = _build_pickup_sound()
 	pickup_player = AudioStreamPlayer.new()
 	pickup_player.name = "PickupSound"
@@ -249,6 +251,7 @@ func _play_destruction_sound() -> void:
 
 func _set_sound_enabled(enabled: bool) -> void:
 	sound_enabled = enabled
+	AudioServer.set_bus_mute(0, not enabled)
 	if music_player != null:
 		music_player.stream_paused = not enabled
 		if enabled and not music_player.playing:
@@ -309,6 +312,7 @@ func _start_game() -> void:
 	laser_debris.clear()
 	laser_flash = 0.0
 	next_super_score = 500
+	next_crystal_reward_score = 150
 	elapsed = 0.0
 	score = 0
 	combo = 0
@@ -351,7 +355,8 @@ func _process(delta: float) -> void:
 
 	# Survival points plus a temporary combo multiplier reward risky collections.
 	if int(elapsed * 2.0) > int((elapsed - delta) * 2.0):
-		score += 1 + mini(combo, 4)
+		score += 1 + combo
+		_award_score_crystals()
 		_update_mission_progress(0, score)
 	# Laser debris is visual-only: fragments fly away from the beam and fade out.
 	for i in range(laser_debris.size() - 1, -1, -1):
@@ -424,7 +429,8 @@ func _process(delta: float) -> void:
 			run_energy_collected += 1
 			_update_mission_progress(1, run_energy_collected)
 			combo_timer = 4.0
-			score += 15 * mini(combo, 5)
+			score += 15 * combo
+			_award_score_crystals()
 			_play_pickup_sound()
 			energy_orbs.remove_at(i)
 			continue
@@ -723,12 +729,12 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		if SOUND_RECT.grow(36.0).has_point(position):
+		if SOUND_RECT.grow(60.0).has_point(position):
 			_set_sound_enabled(not sound_enabled)
 			print("VECTOR_SOUND_SETTING=", sound_enabled)
 			if sound_enabled and pickup_player != null:
 				_play_pickup_sound()
-		elif THEME_RECT.grow(36.0).has_point(position):
+		elif THEME_RECT.grow(60.0).has_point(position):
 			dark_theme = not dark_theme
 			print("VECTOR_THEME_SETTING=", "dark" if dark_theme else "light")
 		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
@@ -945,7 +951,7 @@ func _draw_hud() -> void:
 	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 600) + 1), Vector2(36, 184), 17, Color(0.12, 0.28, 0.42) if not dark_theme else Color(0.72, 0.82, 0.96))
 	if combo > 1:
 		# Anchor the changing-width label to the screen center so x2…x5 never drift.
-		var combo_label := "COMBO x" + str(mini(combo, 5))
+		var combo_label := "COMBO x" + str(combo)
 		_draw_text(combo_label, Vector2(0, 226), 22, Color(0.85, 0.55, 1.0), true, 0.0, W)
 	if not super_orbs.is_empty():
 		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, Color(1.0, 0.42, 0.82))
@@ -1004,6 +1010,13 @@ func _draw_shop() -> void:
 		_draw_text(ui_text("OWNED") if owned else str(prices[i]) + " ◆", rect.position + Vector2(22, 82), 18, Color(0.4, 0.9, 1.0) if dark_theme else Color(0.04, 0.38, 0.62))
 		_draw_text(ui_text("EQUIPPED") if player_skin == skin_id else (ui_text("UNLOCKED") if owned else ui_text("BUY")), rect.position + Vector2(420, 66), 18, Color(0.85, 0.65, 1.0) if dark_theme else Color(0.30, 0.18, 0.55))
 	_draw_button(SHOP_HOME_RECT, ui_text("HOME"))
+
+func _award_score_crystals() -> void:
+	while score >= next_crystal_reward_score:
+		coins += 10
+		next_crystal_reward_score += 150
+		_save_stats()
+		print("VECTOR_SCORE_CRYSTALS_AWARDED=10 TOTAL=", coins)
 
 func _update_mission_progress(index: int, value: int) -> void:
 	if index < 0 or index >= 3 or mission_claimed[index]:
