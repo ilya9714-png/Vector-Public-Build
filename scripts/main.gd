@@ -14,6 +14,7 @@ const HOME_RECT := Rect2(150.0, 930.0, 420.0, 82.0)
 const SETTINGS_RECT := Rect2(150.0, 745.0, 420.0, 82.0)
 const SETTINGS_HIT_RECT := Rect2(120.0, 725.0, 480.0, 122.0)
 const SOUND_RECT := Rect2(150.0, 500.0, 420.0, 82.0)
+const SOUND_SWITCH_RECT := Rect2(455.0, 522.0, 82.0, 38.0)
 const THEME_RECT := Rect2(150.0, 615.0, 420.0, 82.0)
 const SKIN_CORE_RECT := Rect2(18.0, 780.0, 158.0, 88.0)
 const SKIN_ROCKET_RECT := Rect2(194.0, 780.0, 158.0, 88.0)
@@ -1053,8 +1054,11 @@ func _draw_missions() -> void:
 		var rect := Rect2(42.0, 480.0 + float(i) * 140.0, 636.0, 112.0)
 		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96) if dark_theme else Color(0.96, 0.98, 1.0, 0.98), true)
 		draw_rect(rect, Color(0.22, 0.75, 0.95, 0.85) if dark_theme else Color(0.10, 0.40, 0.65, 0.9), false, 2.0)
-		_draw_text(titles[i], rect.position + Vector2(18, 35), 19, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18))
-		_draw_text(str(mini(mission_progress[i], goals[i])) + " / " + str(goals[i]) + "     +" + str(rewards[i]) + " ◆", rect.position + Vector2(18, 76), 18, Color(0.4, 0.9, 1.0) if dark_theme else Color(0.04, 0.38, 0.62))
+		# Keep mission copy inside its own left column; the claim button has a
+		# separate right column so long Russian labels never run underneath it.
+		var copy_width := 420.0
+		_draw_text(titles[i], rect.position + Vector2(12, 38), 19, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18), true, rect.position.x + 8.0, copy_width)
+		_draw_text(str(mini(mission_progress[i], goals[i])) + " / " + str(goals[i]) + "     +" + str(rewards[i]) + " ◆", rect.position + Vector2(12, 80), 18, Color(0.4, 0.9, 1.0) if dark_theme else Color(0.04, 0.38, 0.62), true, rect.position.x + 8.0, copy_width)
 		var status := ui_text("CLAIM") if mission_progress[i] >= goals[i] and not mission_claimed[i] else (ui_text("CLAIMED") if mission_claimed[i] else ui_text("IN_PROGRESS"))
 		_draw_button(MISSION_CLAIM_RECTS[i], status)
 	_draw_button(MISSION_HOME_RECT, ui_text("HOME"))
@@ -1123,7 +1127,15 @@ func _buy_skin(skin_id: int) -> void:
 
 func _draw_settings() -> void:
 	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.10, 0.48, 0.70) if not dark_theme else Color(0.55, 0.9, 1.0), true)
-	_draw_button(SOUND_RECT, ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF"))
+	# Sound is a real two-position switch, not a text-only button.
+	var sound_track := Rect2(SOUND_SWITCH_RECT.position, SOUND_SWITCH_RECT.size)
+	var track_color := Color(0.10, 0.82, 0.58) if sound_enabled else Color(0.30, 0.38, 0.48)
+	draw_rect(sound_track, track_color, true, 19.0)
+	draw_rect(sound_track, Color(0.72, 0.90, 1.0, 0.75), false, 2.0, true)
+	var knob_x := SOUND_SWITCH_RECT.position.x + (SOUND_SWITCH_RECT.size.x - 19.0 if sound_enabled else 19.0)
+	draw_circle(Vector2(knob_x, SOUND_SWITCH_RECT.position.y + SOUND_SWITCH_RECT.size.y * 0.5), 14.0, Color.WHITE)
+	var sound_label := ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF")
+	_draw_text(sound_label, Vector2(0, SOUND_RECT.position.y + 52.0), 25, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18), true, SOUND_RECT.position.x + 12.0, 270.0)
 	_draw_button(THEME_RECT, ui_text("DARK_THEME") if dark_theme else ui_text("LIGHT_THEME"))
 	_draw_text(ui_text("SKIN"), Vector2(0, 752), 22, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.65, 0.78, 0.92), true)
 	_draw_skin_option(SKIN_CORE_RECT, _skin_name_at(0), 0)
