@@ -54,6 +54,12 @@ var player_skin := 0
 var sound_enabled := true
 var dark_theme := true
 var recent_scores: Array[int] = []
+var coins := 0
+var unlocked_skins: Array[int] = [0, 1, 2, 3]
+var mission_progress: Array[int] = [0, 0, 0]
+var mission_claimed: Array[bool] = [false, false, false]
+var run_energy_collected := 0
+var run_laser_cleared := 0
 
 func _ready() -> void:
 	language = "ru" if OS.get_locale_language() == "ru" else "en"
