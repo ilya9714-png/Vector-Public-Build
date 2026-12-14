@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+ <linearGradient id="frame" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#00f5ff"/><stop offset=".52" stop-color="#7c4dff"/><stop offset="1" stop-color="#ff20d8"/></linearGradient>
+ <linearGradient id="ship" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".45" stop-color="#70eaff"/><stop offset="1" stop-color="#7b42ff"/></linearGradient>
+ <radialGradient id="space"><stop stop-color="#122d63"/><stop offset="1" stop-color="#030817"/></radialGradient>
+ <filter id="glow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="512" height="512" rx="112" fill="url(#space)"/>
+<circle cx="407" cy="106" r="85" fill="#163b82" opacity=".8"/>
+<path d="M322 137 Q407 51 491 137" fill="none" stroke="#38d9ff" stroke-width="8" opacity=".8"/>
+<g fill="#b9eaff"><circle cx="88" cy="95" r="3"/><circle cx="145" cy="54" r="2"/><circle cx="465" cy="235" r="3"/><circle cx="60" cy="260" r="2"/><circle cx="250" cy="38" r="2"/></g>
+<rect x="10" y="10" width="492" height="492" rx="105" fill="none" stroke="url(#frame)" stroke-width="12"/>
+<path d="M256 83 L310 126 L256 170 L202 126Z" fill="none" stroke="url(#frame)" stroke-width="5" filter="url(#glow)"/>
+<text x="256" y="139" text-anchor="middle" fill="#dffaff" font-family="Arial,sans-serif" font-size="24" font-weight="700" letter-spacing="9">PROJECT</text>
+<text x="256" y="211" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="58" font-style="italic" font-weight="900" letter-spacing="1" filter="url(#glow)">VECTOR</text>
+<path d="M42 345 L170 292 L233 278 L332 298 L422 345 L315 352 L256 411 L194 352Z" fill="url(#ship)" stroke="#bafaff" stroke-width="5" filter="url(#glow)"/>
+<path d="M205 337 L255 300 L306 337 L256 365Z" fill="#071b3e" stroke="#42eaff" stroke-width="5"/>
+<path d="M217 365 L256 442 L294 365" fill="none" stroke="#00dfff" stroke-width="12" opacity=".85" filter="url(#glow)"/>
+<path d="M30 365 L180 337 M22 391 L170 354 M345 370 L488 404" stroke="#00dfff" stroke-width="7" opacity=".8" filter="url(#glow)"/>
+<g fill="#1b1740" stroke="#ff426e" stroke-width="6" filter="url(#glow)"><path d="M47 281 L94 258 L133 284 L129 335 L79 354 L43 325Z"/><path d="M387 305 L444 276 L480 300 L478 359 L421 380 L385 346Z"/></g>
+</svg>
