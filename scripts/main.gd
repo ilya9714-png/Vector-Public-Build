@@ -11,6 +11,9 @@ const PLAY_RECT := Rect2(150.0, 690.0, 420.0, 100.0)
 const RESUME_RECT := Rect2(150.0, 620.0, 420.0, 88.0)
 const RESTART_RECT := Rect2(150.0, 730.0, 420.0, 82.0)
 const HOME_RECT := Rect2(150.0, 840.0, 420.0, 76.0)
+const SETTINGS_RECT := Rect2(150.0, 810.0, 420.0, 82.0)
+const SOUND_RECT := Rect2(150.0, 590.0, 420.0, 82.0)
+const THEME_RECT := Rect2(150.0, 700.0, 420.0, 82.0)
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
 const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
 
@@ -30,13 +33,16 @@ var combo_timer := 0.0
 var spawn_clock := 0.0
 var energy_clock := 0.0
 var grace_remaining := 0.0
-var game_state := "menu" # menu, playing, paused, game_over
+var game_state := "menu" # menu, settings, playing, paused, game_over
 var dragging := false
 var active_touch_id := -1
 var language := "en"
 var ui_font: Font
 var pickup_sound: AudioStreamWAV
 var pickup_player: AudioStreamPlayer
+var music_player: AudioStreamPlayer
+var sound_enabled := true
+var dark_theme := true
 var recent_scores: Array[int] = []
 
 func _ready() -> void:
@@ -56,12 +62,13 @@ func _start_background_music() -> void:
 	if music_stream == null:
 		push_warning("Vector background music could not be initialized.")
 		return
-	var music_player := AudioStreamPlayer.new()
+	music_player = AudioStreamPlayer.new()
 	music_player.name = "BackgroundMusic"
 	music_player.stream = music_stream
 	music_player.volume_db = -17.0
 	add_child(music_player)
 	music_player.play()
+	music_player.stream_paused = not sound_enabled
 	print("VECTOR_MUSIC_PLAYBACK_STATE=", music_player.playing)
 
 func _build_background_music() -> AudioStreamWAV:
@@ -130,7 +137,7 @@ func _build_pickup_sound() -> AudioStreamWAV:
 	return stream
 
 func _play_pickup_sound() -> void:
-	if pickup_player == null or pickup_sound == null:
+	if not sound_enabled or pickup_player == null or pickup_sound == null:
 		return
 	pickup_player.stream = pickup_sound
 	pickup_player.play()
@@ -139,6 +146,8 @@ func _load_stats() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://vector.cfg") == OK:
 		best = int(cfg.get_value("stats", "best", 0))
+		sound_enabled = bool(cfg.get_value("settings", "sound", true))
+		dark_theme = bool(cfg.get_value("settings", "dark_theme", true))
 		recent_scores = []
 		for value in cfg.get_value("stats", "recent", []):
 			recent_scores.append(int(value))
@@ -146,6 +155,8 @@ func _load_stats() -> void:
 func _save_stats() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("stats", "best", best)
+	cfg.set_value("settings", "sound", sound_enabled)
+	cfg.set_value("settings", "dark_theme", dark_theme)
 	cfg.set_value("stats", "recent", recent_scores.slice(0, 5))
 	cfg.save("user://vector.cfg")
 
@@ -464,7 +475,7 @@ func _current_hazard_color() -> Color:
 		Color(0.12, 0.88, 0.62), # emerald
 		Color(0.20, 0.62, 1.0) # electric blue
 	]
-	var palette_index := int(score / 1000) % palettes.size()
+	var palette_index := int(score / 500) % palettes.size()
 	return palettes[palette_index]
 
 func _end_game() -> void:
@@ -530,6 +541,21 @@ func _handle_press(position: Vector2) -> void:
 	if game_state == "menu":
 		if PLAY_RECT.has_point(position):
 			_start_game()
+		elif SETTINGS_RECT.has_point(position):
+			game_state = "settings"
+		queue_redraw()
+		return
+	if game_state == "settings":
+		if SOUND_RECT.has_point(position):
+			sound_enabled = not sound_enabled
+			if music_player != null:
+				music_player.stream_paused = not sound_enabled
+		elif THEME_RECT.has_point(position):
+			dark_theme = not dark_theme
+		elif HOME_RECT.has_point(position):
+			game_state = "menu"
+		_save_stats()
+		queue_redraw()
 		return
 	if game_state == "playing":
 		if PAUSE_RECT.has_point(position):
@@ -560,6 +586,9 @@ func _draw() -> void:
 	_draw_background()
 	if game_state == "menu":
 		_draw_menu()
+		return
+	if game_state == "settings":
+		_draw_settings()
 		return
 	for h in hazards:
 		_draw_hazard(h)
@@ -595,14 +624,17 @@ func _draw() -> void:
 		_draw_game_over()
 
 func _draw_background() -> void:
-	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.018, 0.025, 0.055), true)
+	var base := Color(0.018, 0.025, 0.055) if dark_theme else Color(0.91, 0.95, 1.0)
+	var grid := Color(0.12, 0.2, 0.32, 0.16) if dark_theme else Color(0.25, 0.38, 0.52, 0.16)
+	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), base, true)
 	for x in range(0, int(W) + 1, 60):
-		draw_line(Vector2(x, 0), Vector2(x, H), Color(0.12, 0.2, 0.32, 0.16), 1.0)
+		draw_line(Vector2(x, 0), Vector2(x, H), grid, 1.0)
 	for y in range(0, int(H) + 1, 60):
-		draw_line(Vector2(0, y), Vector2(W, y), Color(0.12, 0.2, 0.32, 0.16), 1.0)
+		draw_line(Vector2(0, y), Vector2(W, y), grid, 1.0)
 
 func _draw_hazard(h: Dictionary) -> void:
 	var hazard_color := _current_hazard_color()
+	var level_shape := int(score / 500) % 4
 	var p: Vector2 = h.position
 	var s: Vector2 = h.size
 	var kind: String = h.shape
@@ -615,8 +647,21 @@ func _draw_hazard(h: Dictionary) -> void:
 		draw_colored_polygon(points, hazard_color)
 		draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), hazard_color.lightened(0.35), 2.0)
 	else:
-		draw_rect(Rect2(p - s * 0.5, s), hazard_color, true)
-		draw_rect(Rect2(p - s * 0.5, s), hazard_color.lightened(0.35), false, 2.0)
+		if level_shape == 0:
+			draw_rect(Rect2(p - s * 0.5, s), hazard_color, true)
+			draw_rect(Rect2(p - s * 0.5, s), hazard_color.lightened(0.35), false, 2.0)
+		elif level_shape == 1:
+			var pts := PackedVector2Array([p + Vector2(-s.x*0.5, -s.y*0.25), p + Vector2(-s.x*0.25, -s.y*0.5), p + Vector2(s.x*0.5, -s.y*0.5), p + Vector2(s.x*0.5, s.y*0.25), p + Vector2(s.x*0.25, s.y*0.5), p + Vector2(-s.x*0.5, s.y*0.5)])
+			draw_colored_polygon(pts, hazard_color)
+			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[3],pts[4],pts[5],pts[0]]), hazard_color.lightened(0.35), 3.0)
+		elif level_shape == 2:
+			var pts := PackedVector2Array([p + Vector2(0,-s.y*0.5), p + Vector2(s.x*0.5,0), p + Vector2(0,s.y*0.5), p + Vector2(-s.x*0.5,0)])
+			draw_colored_polygon(pts, hazard_color)
+			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[3],pts[0]]), hazard_color.lightened(0.35), 3.0)
+		else:
+			var pts := PackedVector2Array([p + Vector2(-s.x*0.5,-s.y*0.5), p + Vector2(s.x*0.5,-s.y*0.5), p + Vector2(0,s.y*0.5)])
+			draw_colored_polygon(pts, hazard_color)
+			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[0]]), hazard_color.lightened(0.35), 3.0)
 
 func _draw_player() -> void:
 	draw_circle(player, 39.0, CORE_GLOW)
@@ -647,9 +692,16 @@ func _draw_menu() -> void:
 	draw_circle(Vector2(W * 0.5, 565), 54.0, Color(0.15, 0.85, 1.0, 0.12))
 	draw_circle(Vector2(W * 0.5, 565), 25.0, ENERGY_COLOR)
 	_draw_button(PLAY_RECT, ui_text("PLAY"))
+	_draw_button(SETTINGS_RECT, ui_text("SETTINGS"))
 	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(0, 855), 25, Color(0.85, 0.9, 1.0), true)
 	_draw_text(ui_text("RECENT") + "  " + _recent_text(), Vector2(0, 905), 18, Color(0.58, 0.68, 0.8), true)
 	_draw_text(ui_text("HOWTO"), Vector2(0, 1030), 18, Color(0.58, 0.68, 0.8), true)
+
+func _draw_settings() -> void:
+	_draw_text(ui_text("SETTINGS"), Vector2(0, 390), 48, Color(0.55, 0.9, 1.0), true)
+	_draw_button(SOUND_RECT, ui_text("SOUND_ON") if sound_enabled else ui_text("SOUND_OFF"))
+	_draw_button(THEME_RECT, ui_text("DARK_THEME") if dark_theme else ui_text("LIGHT_THEME"))
+	_draw_button(HOME_RECT, ui_text("HOME"))
 
 func _draw_pause_overlay() -> void:
 	_draw_overlay()
@@ -689,7 +741,7 @@ func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered :
 
 func ui_text(key: String) -> String:
 	var strings := {
-		"en": {"SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY"},
-		"ru": {"SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ"}
+		"en": {"SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME"},
+		"ru": {"SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА"}
 	}
 	return strings[language].get(key, key)
