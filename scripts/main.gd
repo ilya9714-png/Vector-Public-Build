@@ -165,29 +165,33 @@ func _play_pickup_sound() -> void:
 	pickup_player.play()
 
 func _build_laser_sound() -> AudioStreamWAV:
-	# New laser signature: a tight power-up click, bright electric crackle,
-	# then a descending focused zap with a short resonant tail.
+	# Original VECTOR sci-fi laser: compressed ignition click, rising power
+	# whine, bright electrical discharge, descending beam tone and sub tail.
 	const SAMPLE_RATE := 22050
-	const DURATION := 0.96
+	const DURATION := 1.08
 	var count := int(SAMPLE_RATE * DURATION)
 	var samples := PackedByteArray()
 	samples.resize(count * 2)
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
-		var p := t / DURATION
-		var charge_env := exp(-pow((t - 0.105) / 0.075, 2.0))
-		var zap_env := exp(-maxf(0.0, t - 0.20) * 4.8) * clampf((t - 0.16) * 22.0, 0.0, 1.0)
-		var tail_env := exp(-maxf(0.0, t - 0.57) * 11.0)
-		var freq := 1480.0 - 920.0 * clampf((t - 0.18) / 0.48, 0.0, 1.0)
-		var phase := TAU * (freq * t + 210.0 * t * t)
-		var electric := sin(phase) * 0.52 + sin(phase * 2.013) * 0.20 + sin(phase * 3.97) * 0.09
-		var crackle := (sin(TAU * 3170.0 * t) + sin(TAU * 4870.0 * t + 0.7)) * 0.5
-		var click := sin(TAU * 92.0 * t) * exp(-t * 42.0)
-		var tail := sin(TAU * 330.0 * t + sin(TAU * 17.0 * t) * 1.8) * tail_env
-		var noise := randf_range(-1.0, 1.0) * exp(-maxf(0.0, t - 0.18) * 18.0)
-		var value := click * 0.42 + electric * zap_env * 0.58 + crackle * charge_env * 0.22 + noise * zap_env * 0.08 + tail * 0.18
-		value *= 1.0 - 0.18 * p
-		samples.encode_s16(i * 2, int(clampf(value, -0.95, 0.95) * 32767.0))
+		var ignition := exp(-pow((t - 0.035) / 0.022, 2.0))
+		var charge := exp(-pow((t - 0.19) / 0.105, 2.0))
+		var discharge := clampf((t - 0.25) * 18.0, 0.0, 1.0) * exp(-maxf(0.0, t - 0.28) * 3.9)
+		var tail := exp(-maxf(0.0, t - 0.72) * 8.5)
+		var sweep := 1780.0 - 1160.0 * clampf((t - 0.24) / 0.56, 0.0, 1.0)
+		var vibrato := 1.0 + 0.018 * sin(TAU * 31.0 * t)
+		var phase := TAU * sweep * t * vibrato
+		var focused_tone := sin(phase) * 0.48
+		focused_tone += sin(phase * 2.02 + 0.4) * 0.19
+		focused_tone += sin(phase * 3.97) * 0.08
+		var charge_whine := sin(TAU * (520.0 + 1700.0 * t) * t) * charge * 0.25
+		var electric_noise := (randf_range(-1.0, 1.0) * 0.7 + sin(TAU * 3920.0 * t) * 0.3) * discharge
+		var sub_punch := sin(TAU * (104.0 - 34.0 * t) * t) * exp(-t * 13.0)
+		var resonant_tail := (sin(TAU * 286.0 * t + sin(TAU * 13.0 * t) * 1.4) + 0.35 * sin(TAU * 574.0 * t)) * tail
+		var click := sin(TAU * 118.0 * t) * ignition
+		var value := click * 0.34 + sub_punch * 0.38 + charge_whine + focused_tone * discharge * 0.62 + electric_noise * 0.12 + resonant_tail * 0.17
+		value = clampf(value * 0.88, -0.96, 0.96)
+		samples.encode_s16(i * 2, int(value * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = SAMPLE_RATE
