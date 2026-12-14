@@ -631,10 +631,9 @@ func _end_game() -> void:
 	queue_redraw()
 
 func _input_local_position(screen_position: Vector2) -> Vector2:
-	# Convert screen/viewport coordinates into this Node2D's logical 720x1280
-	# canvas coordinates. This keeps taps aligned on phones with different
-	# aspect ratios and Android canvas stretching.
-	return get_global_transform_with_canvas().affine_inverse() * screen_position
+	# InputEvent positions are viewport coordinates. Convert them through the
+	# viewport canvas transform into the 720x1280 logical canvas used by hitboxes.
+	return get_viewport().get_canvas_transform().affine_inverse() * screen_position
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -699,11 +698,17 @@ func _handle_press(position: Vector2) -> void:
 		return
 	if game_state == "missions":
 		for i in range(3):
-			if MISSION_CLAIM_RECTS[i].has_point(position):
+			if MISSION_CLAIM_RECTS[i].grow(12.0).has_point(position):
 				_claim_mission(i)
 				queue_redraw()
 				return
-		if MISSION_HOME_RECT.grow(18.0).has_point(position):
+		# Tapping a mission card starts a normal run; progress is tracked automatically.
+		for i in range(3):
+			var mission_card := Rect2(42.0, 480.0 + float(i) * 140.0, 636.0, 112.0)
+			if mission_card.has_point(position):
+				_start_game()
+				return
+		if MISSION_HOME_RECT.grow(28.0).has_point(position):
 			game_state = "menu"
 		queue_redraw()
 		return
@@ -718,12 +723,12 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		if SOUND_RECT.grow(18.0).has_point(position):
+		if SOUND_RECT.grow(36.0).has_point(position):
 			_set_sound_enabled(not sound_enabled)
 			print("VECTOR_SOUND_SETTING=", sound_enabled)
 			if sound_enabled and pickup_player != null:
 				_play_pickup_sound()
-		elif THEME_RECT.grow(18.0).has_point(position):
+		elif THEME_RECT.grow(36.0).has_point(position):
 			dark_theme = not dark_theme
 			print("VECTOR_THEME_SETTING=", "dark" if dark_theme else "light")
 		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
@@ -1111,6 +1116,6 @@ func _draw_text(value: String, pos: Vector2, size: int, color: Color, centered :
 func ui_text(key: String) -> String:
 	var strings := {
 		"en": {"MISSIONS":"MISSIONS", "SHOP":"SKIN SHOP", "WALLET":"CRYSTALS", "CLAIM":"CLAIM", "CLAIMED":"CLAIMED", "IN_PROGRESS":"IN PROGRESS", "BUY":"BUY", "OWNED":"OWNED", "EQUIPPED":"EQUIPPED", "UNLOCKED":"UNLOCKED", "MISSION_SCORE":"Survive and reach 300 points", "MISSION_ENERGY":"Collect 10 energy orbs", "MISSION_LASER":"Destroy 8 obstacles with laser", "SKIN_VIOLET":"Violet crystal", "SKIN_GOLD":"Golden comet", "SKIN_MATRIX":"Matrix pulse", "SCORE":"SCORE", "BEST":"BEST", "LEVEL":"LEVEL", "SUPER_READY":"SUPER BALL READY • COLLECT IT TO FIRE LASER", "INSTRUCTION":"DRAG TO GUIDE THE CORE • DODGE • COLLECT", "GAME_OVER":"GAME FINISHED", "FINAL":"SCORE", "RETRY":"TRY AGAIN", "PAUSED":"PAUSED", "RESUME":"RESUME GAME", "RESTART":"RESTART RUN", "HOME":"MAIN MENU", "PLAY":"START RUN", "TAGLINE":"DODGE THE SHAPES. BEAT YOUR RECORD.", "RECENT":"LAST RUNS", "HOWTO":"MOVE YOUR FINGER — THE CORE STAYS ABOVE IT", "READY":"GET READY", "SETTINGS":"SETTINGS", "SOUND_ON":"SOUND: ON", "SOUND_OFF":"SOUND: OFF", "DARK_THEME":"DARK THEME", "LIGHT_THEME":"LIGHT THEME", "SKIN":"PLAYER SKIN"},
-		"ru": {"MISSIONS":"МИССИИ", "SHOP":"МАГАЗИН СКИНОВ", "WALLET":"КРИСТАЛЛЫ", "CLAIM":"ЗАБРАТЬ", "CLAIMED":"ПОЛУЧЕНО", "IN_PROGRESS":"В ПРОЦЕССЕ", "BUY":"КУПИТЬ", "OWNED":"КУПЛЕНО", "EQUIPPED":"ВЫБРАНО", "UNLOCKED":"ОТКРЫТО", "MISSION_SCORE":"Набери 300 очков за забег", "MISSION_ENERGY":"Собери 10 энергетических сфер", "MISSION_LASER":"Уничтожь лазером 8 препятствий", "SKIN_VIOLET":"Фиолетовый кристалл", "SKIN_GOLD":"Золотая комета", "SKIN_MATRIX":"Матричный импульс", "SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
+		"ru": {"MISSIONS":"МИССИИ", "SHOP":"МАГАЗИН СКИНОВ", "WALLET":"КРИСТАЛЛЫ", "CLAIM":"ЗАБРАТЬ", "CLAIMED":"ПОЛУЧЕНО", "IN_PROGRESS":"ИДЁТ", "BUY":"КУПИТЬ", "OWNED":"КУПЛЕНО", "EQUIPPED":"ВЫБРАНО", "UNLOCKED":"ОТКРЫТО", "MISSION_SCORE":"Набери 300 очков за забег", "MISSION_ENERGY":"Собери 10 энергетических сфер", "MISSION_LASER":"Уничтожь лазером 8 препятствий", "SKIN_VIOLET":"Фиолетовый кристалл", "SKIN_GOLD":"Золотая комета", "SKIN_MATRIX":"Матричный импульс", "SCORE":"СЧЁТ", "BEST":"РЕКОРД", "LEVEL":"УРОВЕНЬ", "SUPER_READY":"СУПЕР-ШАР • СОБЕРИ И ЗАПУСТИ ЛАЗЕР", "INSTRUCTION":"ВЕДИ ПАЛЬЦЕМ • УКЛОНЯЙСЯ • СОБИРАЙ", "GAME_OVER":"ИГРА ЗАВЕРШЕНА", "FINAL":"СЧЁТ", "RETRY":"ЕЩЁ РАЗ", "PAUSED":"ПАУЗА", "RESUME":"ПРОДОЛЖИТЬ ИГРУ", "RESTART":"НАЧАТЬ ЗАНОВО", "HOME":"ГЛАВНОЕ МЕНЮ", "PLAY":"НАЧАТЬ ИГРУ", "TAGLINE":"УКЛОНЯЙСЯ. СОБИРАЙ. ПОБЕЙ РЕКОРД.", "RECENT":"ПОСЛЕДНИЕ ЗАБЕГИ", "HOWTO":"ВЕДИ ПАЛЬЦЕМ — ЯДРО ОСТАЁТСЯ ВЫШЕ НЕГО", "READY":"ПРИГОТОВЬСЯ", "SETTINGS":"НАСТРОЙКИ", "SOUND_ON":"ЗВУК: ВКЛ", "SOUND_OFF":"ЗВУК: ВЫКЛ", "DARK_THEME":"ТЁМНАЯ ТЕМА", "LIGHT_THEME":"СВЕТЛАЯ ТЕМА", "SKIN":"СКИН ИГРОКА"}
 	}
 	return strings[language].get(key, key)
