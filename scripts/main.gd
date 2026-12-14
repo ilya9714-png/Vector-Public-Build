@@ -239,6 +239,8 @@ func _set_sound_enabled(enabled: bool) -> void:
 	sound_enabled = enabled
 	if music_player != null:
 		music_player.stream_paused = not enabled
+		if enabled and not music_player.playing:
+			music_player.play()
 	if not enabled:
 		if pickup_player != null:
 			pickup_player.stop()
@@ -591,32 +593,36 @@ func _end_game() -> void:
 	_save_stats()
 	queue_redraw()
 
+func _input_local_position(event: InputEvent) -> Vector2:
+	# Convert screen/viewport coordinates into this Node2D's logical 720x1280
+	# canvas coordinates. This keeps taps aligned on phones with different
+	# aspect ratios and Android canvas stretching.
+	return get_global_transform_with_canvas().affine_inverse() * event.position
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		var touch := make_input_local(event) as InputEventScreenTouch
-		if event.pressed:
-			# Track one finger only; extra fingers cannot steal control.
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
 			if active_touch_id == -1:
 				active_touch_id = touch.index
-				_handle_press(touch.position)
+				_handle_press(_input_local_position(touch))
 		else:
 			if touch.index == active_touch_id:
 				active_touch_id = -1
 				dragging = false
 	elif event is InputEventScreenDrag:
-		var drag := make_input_local(event) as InputEventScreenDrag
+		var drag := event as InputEventScreenDrag
 		if dragging and game_state == "playing" and drag.index == active_touch_id:
-			_set_target(drag.position)
+			_set_target(_input_local_position(drag))
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var click := make_input_local(event) as InputEventMouseButton
-		if event.pressed:
-			_handle_press(click.position)
+		var click := event as InputEventMouseButton
+		if click.pressed:
+			_handle_press(_input_local_position(click))
 		else:
 			dragging = false
 			active_touch_id = -1
 	elif event is InputEventMouseMotion and dragging and game_state == "playing":
-		var motion := make_input_local(event) as InputEventMouseMotion
-		_set_target(motion.position)
+		_set_target(_input_local_position(event))
 
 func _pause_game() -> void:
 	if game_state != "playing":
@@ -651,10 +657,14 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "settings":
-		if SOUND_RECT.grow(10.0).has_point(position):
+		if SOUND_RECT.grow(18.0).has_point(position):
 			_set_sound_enabled(not sound_enabled)
-		elif THEME_RECT.grow(10.0).has_point(position):
+			print("VECTOR_SOUND_SETTING=", sound_enabled)
+			if sound_enabled and pickup_player != null:
+				_play_pickup_sound()
+		elif THEME_RECT.grow(18.0).has_point(position):
 			dark_theme = not dark_theme
+			print("VECTOR_THEME_SETTING=", "dark" if dark_theme else "light")
 		elif SKIN_CORE_RECT.grow(12.0).has_point(position):
 			player_skin = 0
 		elif SKIN_ROCKET_RECT.grow(12.0).has_point(position):
