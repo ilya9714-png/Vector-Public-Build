@@ -1213,12 +1213,31 @@ func _draw_game_over() -> void:
 func _draw_overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.005, 0.01, 0.025, 0.84), true)
 
+func _rounded_rect_points(rect: Rect2, radius: float, segments_per_corner := 8) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var r := minf(radius, minf(rect.size.x, rect.size.y) * 0.5)
+	var centers := [
+		rect.position + Vector2(rect.size.x - r, r),
+		rect.position + Vector2(rect.size.x - r, rect.size.y - r),
+		rect.position + Vector2(r, rect.size.y - r),
+		rect.position + Vector2(r, r)
+	]
+	var starts := [-PI * 0.5, 0.0, PI * 0.5, PI]
+	for corner in range(4):
+		for step in range(segments_per_corner + 1):
+			var angle: float = starts[corner] + (PI * 0.5) * float(step) / float(segments_per_corner)
+			points.append(centers[corner] + Vector2(cos(angle), sin(angle)) * r)
+	return points
+
 func _draw_button(rect: Rect2, label: String) -> void:
 	var fill := Color(0.10, 0.25, 0.38, 0.96) if dark_theme else Color(0.78, 0.88, 0.97, 0.98)
 	var outline := Color(0.25, 0.85, 1.0, 0.9) if dark_theme else Color(0.08, 0.38, 0.62, 0.95)
 	var text_color := Color.WHITE if dark_theme else Color(0.035, 0.09, 0.16)
-	draw_rect(rect, fill, true)
-	draw_rect(rect, outline, false, 3.0)
+	var rounded_points := _rounded_rect_points(rect, 14.0)
+	draw_colored_polygon(rounded_points, fill)
+	var closed_outline := rounded_points.duplicate()
+	closed_outline.append(rounded_points[0])
+	draw_polyline(closed_outline, outline, 3.0, true)
 	var baseline := rect.position.y + rect.size.y * 0.5 + (ui_font.get_ascent(27) - ui_font.get_descent(27)) * 0.5
 	_draw_text(label, Vector2(0, baseline), 27, text_color, true, rect.position.x, rect.size.x)
 
