@@ -945,7 +945,14 @@ func _draw() -> void:
 		var points := PackedVector2Array([fp + Vector2(0, -fs), fp + Vector2(fs * 0.75, fs * 0.45), fp + Vector2(-fs * 0.6, fs * 0.7)])
 		var burst_colors := [Color(1.0,0.55,0.18),Color(0.25,0.85,1.0),Color(1.0,0.3,0.12),Color(0.72,0.35,1.0),Color(1.0,0.85,0.35),Color(0.3,1.0,0.55),Color(1.0,0.35,0.65),Color(0.7,0.9,1.0),Color(0.25,1.0,0.9),Color(1.0,0.65,0.2)]
 		var bc: Color = burst_colors[selected_burst]
-		draw_colored_polygon(points, Color(bc.r,bc.g,bc.b,clampf(float(fragment.life)*1.8,0.0,1.0)))
+		var fade := clampf(float(fragment.life)*1.8,0.0,1.0)
+		var fc := Color(bc.r,bc.g,bc.b,fade)
+		match selected_burst:
+			0, 4, 9: draw_colored_polygon(points,fc)
+			1, 5: draw_circle(fp,fs*0.65,fc)
+			2, 6: draw_polyline(PackedVector2Array([fp+Vector2(-fs,0),fp,fp+Vector2(fs,0)]),fc,3.0,true)
+			3, 7: draw_rect(Rect2(fp-Vector2(fs*0.5,fs*0.5),Vector2(fs,fs)),fc,true)
+			8: draw_arc(fp,fs,0.0,TAU,16,fc,2.0,true)
 	if laser_flash > 0.0:
 		var beam_rect := Rect2(player.x - LASER_WIDTH * 0.5, 0.0, LASER_WIDTH, player.y - 20.0)
 		draw_rect(beam_rect, Color(0.2, 0.9, 1.0, 0.10))
@@ -1110,11 +1117,41 @@ func _draw_player() -> void:
 			var sc: Color = skin_colors[player_skin - 7]
 			draw_circle(player, 23.0, sc)
 			draw_circle(player, 14.0, sc.lightened(0.38))
-			draw_arc(player, 29.0, 0.0, TAU, 64, sc.lightened(0.45), 4.0, true)
-			if player_skin % 2 == 0:
-				draw_arc(player, 35.0, 0.4, 2.8, 32, sc, 3.0, true)
-			else:
-				draw_line(player + Vector2(-18,0), player + Vector2(18,0), Color.WHITE, 2.0)
+			match player_skin - 7:
+				0:
+					draw_arc(player,31.0,cosmetic_time,cosmetic_time+TAU*0.8,48,Color.WHITE,3.0,true)
+					for k in range(3):
+						var a := cosmetic_time*1.6+k*TAU/3.0
+						draw_circle(player+Vector2(cos(a),sin(a))*36.0,3.5,Color.WHITE)
+				1:
+					draw_colored_polygon(PackedVector2Array([player+Vector2(0,-38),player+Vector2(9,-9),player,player+Vector2(-9,-9)]),Color(1.0,0.95,0.72))
+					draw_arc(player,30.0,PI*0.1,PI*0.9,24,Color(1.0,0.35,0.08),5.0)
+				2:
+					for k in range(6):
+						var a := cosmetic_time*0.6+k*TAU/6.0
+						draw_line(player,player+Vector2(cos(a),sin(a))*38.0,sc.lightened(0.4),2.5)
+				3:
+					draw_arc(player,34.0,0.0,TAU,48,Color(0.8,1.0,0.85),2.0)
+					for k in range(4): draw_rect(Rect2(player+Vector2(-16+k*10,-5),Vector2(5,10)),Color(0.02,0.12,0.06),true)
+				4:
+					draw_arc(player,37.0,cosmetic_time,cosmetic_time+TAU,48,Color(1.0,0.9,0.5),4.0)
+					draw_circle(player+Vector2(0,-32),4.0,Color.WHITE)
+				5:
+					for k in range(8):
+						var a := k*TAU/8.0
+						draw_circle(player+Vector2(cos(a),sin(a))*35.0,3.0,Color(1.0,0.8,0.95))
+				6:
+					draw_arc(player,38.0,-0.5,2.8,48,Color(0.7,0.85,1.0),2.0)
+					draw_arc(player,38.0,2.8,5.7,48,Color(0.7,0.85,1.0),2.0)
+				7:
+					for k in range(5): draw_line(player+Vector2(-20,-16+k*8),player+Vector2(20,-16+k*8),Color.WHITE,1.5)
+				8:
+					draw_arc(player,35.0,cosmetic_time,cosmetic_time+PI,32,Color.WHITE,3.0)
+					draw_arc(player,35.0,cosmetic_time+PI,cosmetic_time+TAU,32,sc.lightened(0.4),3.0)
+				9:
+					for k in range(4):
+						var a := cosmetic_time+k*PI*0.5
+						draw_colored_polygon(PackedVector2Array([player+Vector2(cos(a),sin(a))*39.0,player+Vector2(cos(a+0.22),sin(a+0.22))*25.0,player+Vector2(cos(a-0.22),sin(a-0.22))*25.0]),Color(1.0,0.8,0.35))
 
 func _draw_hud() -> void:
 	var hud_colors := [Color(0.55,0.9,1.0),Color(1.0,0.68,0.28),Color(0.78,0.55,1.0),Color(0.45,1.0,0.65),Color(1.0,0.86,0.4),Color(1.0,0.48,0.68),Color(0.5,0.72,1.0),Color(0.9,0.96,1.0),Color(0.42,1.0,0.9),Color(1.0,0.62,0.3)]
