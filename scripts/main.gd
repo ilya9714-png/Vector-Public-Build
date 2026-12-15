@@ -426,10 +426,13 @@ func _process(delta: float) -> void:
 	# Move hazards first. Shards retain their base velocity while movement scales with difficulty.
 	for i in range(hazards.size() - 1, -1, -1):
 		var h: Dictionary = hazards[i]
-		if h.shape == "shard":
-			var shard_velocity: Vector2 = h.get("velocity", Vector2(0.0, float(h.speed)))
-			h.position += shard_velocity * delta * difficulty_multiplier
-			h.velocity = shard_velocity
+		if h.shape == "shard" or h.shape == "star" or h.shape == "diamond":
+			var moving_velocity: Vector2 = h.get("velocity", Vector2(0.0, float(h.speed)))
+			h.position += moving_velocity * delta * difficulty_multiplier
+			if h.position.x < 48.0 or h.position.x > W - 48.0:
+				moving_velocity.x = -moving_velocity.x
+				h.position.x = clampf(h.position.x, 48.0, W - 48.0)
+			h.velocity = moving_velocity
 		else:
 			h.position.y += float(h.speed) * delta * difficulty_multiplier
 		hazards[i] = h
@@ -499,32 +502,39 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _spawn_pattern() -> void:
-	var speed := randf_range(310.0, 390.0) + elapsed * 2.8
-	var kind := randi_range(0, 2)
+	# Faster obstacle stream; difficulty still scales at each 500-point milestone.
+	var speed := randf_range(390.0, 485.0) + elapsed * 3.2
+	var kind := randi_range(0, 4)
 	if kind == 0:
 		var width := randf_range(80.0, 145.0)
 		var x := randf_range(65.0 + width * 0.5, W - 65.0 - width * 0.5)
 		_add_hazard(Vector2(x, -70.0), Vector2(width, randf_range(28.0, 48.0)), speed, "bar")
 	elif kind == 1:
-		# Twin walls create a narrow passage to thread through.
 		var gap_center := randf_range(190.0, 530.0)
 		var gap := randf_range(150.0, 205.0)
 		var left_width := maxf(45.0, gap_center - gap * 0.5)
 		var right_start := gap_center + gap * 0.5
-		_add_hazard(Vector2(left_width * 0.5, -62.0), Vector2(left_width, 34.0), speed * 0.92, "block")
+		_add_hazard(Vector2(left_width * 0.5, -62.0), Vector2(left_width, 34.0), speed * 0.96, "block")
 		var right_width := W - right_start
-		_add_hazard(Vector2(right_start + right_width * 0.5, -62.0), Vector2(right_width, 34.0), speed * 0.92, "block")
-	else:
+		_add_hazard(Vector2(right_start + right_width * 0.5, -62.0), Vector2(right_width, 34.0), speed * 0.96, "block")
+	elif kind == 2:
 		var x := randf_range(100.0, W - 100.0)
-		_add_hazard(Vector2(x, -75.0), Vector2(118.0, 82.0), speed * 0.88, "triangle")
-		if elapsed > 12.0:
-			_add_hazard(Vector2(clampf(x + randf_range(-210.0, 210.0), 70.0, W - 70.0), -230.0), Vector2(72.0, 58.0), speed * 1.05, "shard")
+		_add_hazard(Vector2(x, -75.0), Vector2(118.0, 82.0), speed * 0.94, "triangle")
+	elif kind == 3:
+		var x := randf_range(90.0, W - 90.0)
+		_add_hazard(Vector2(x, -70.0), Vector2(76.0, 76.0), speed * 1.02, "diamond")
+	else:
+		var x := randf_range(90.0, W - 90.0)
+		_add_hazard(Vector2(x, -70.0), Vector2(88.0, 88.0), speed, "star")
+	if elapsed > 12.0 and randf() < 0.55:
+		var x2 := randf_range(75.0, W - 75.0)
+		_add_hazard(Vector2(x2, -230.0), Vector2(72.0, 58.0), speed * 1.12, "shard")
 
 func _add_hazard(pos: Vector2, size: Vector2, speed: float, shape: String) -> void:
 	var hazard := {"position": pos, "size": size, "speed": speed, "shape": shape}
-	if shape == "shard":
-		# Shards drift sideways as they fall; impacts will reflect this velocity.
-		hazard["velocity"] = Vector2(randf_range(-115.0, 115.0), speed * 1.05)
+	if shape == "shard" or shape == "star" or shape == "diamond":
+		# Polygon obstacles drift sideways and bounce from other polygon obstacles.
+		hazard["velocity"] = Vector2(randf_range(-155.0, 155.0), speed * randf_range(0.92, 1.08))
 	hazards.append(hazard)
 
 func _spawn_energy() -> void:
@@ -668,9 +678,8 @@ func _player_hits_hazard(hazard: Dictionary) -> bool:
 	var p: Vector2 = hazard.position
 	var size: Vector2 = hazard.size
 	var shape: String = hazard.shape
-	if shape == "triangle" or shape == "shard":
-		return _circle_polygon_hit(player, PLAYER_RADIUS + 5.0, _hazard_polygon(p, size, shape, int(score / 1000) % 4))
-	return _circle_rect_hit(player, PLAYER_RADIUS + 5.0, p, size + Vector2(2.0, 2.0))
+	# Collision follows the exact visible polygon, not the rectangular spawn bounds.
+	return _circle_polygon_hit(player, PLAYER_RADIUS, _hazard_polygon(p, size, shape, int(score / 1000) % 4))
 
 func _circle_polygon_hit(circle: Vector2, radius: float, polygon: PackedVector2Array) -> bool:
 	if Geometry2D.is_point_in_polygon(circle, polygon):
@@ -925,56 +934,41 @@ func _draw_background() -> void:
 
 func _draw_hazard(h: Dictionary) -> void:
 	var hazard_color := _current_hazard_color()
-	var level_shape := int(score / 1000) % 4
-	var p: Vector2 = h.position
-	var s: Vector2 = h.size
-	var kind: String = h.shape
-	if kind == "triangle" or kind == "shard":
-		var points := _hazard_polygon(p, s, kind, level_shape)
-		var outline := points.duplicate()
-		outline.append(points[0])
-		draw_colored_polygon(points, hazard_color)
-		draw_polyline(outline, hazard_color.lightened(0.35), 3.0)
-	else:
-		if level_shape == 0:
-			draw_rect(Rect2(p - s * 0.5, s), hazard_color, true)
-			draw_rect(Rect2(p - s * 0.5, s), hazard_color.lightened(0.35), false, 2.0)
-		elif level_shape == 1:
-			var pts := PackedVector2Array([p + Vector2(-s.x*0.5, -s.y*0.25), p + Vector2(-s.x*0.25, -s.y*0.5), p + Vector2(s.x*0.5, -s.y*0.5), p + Vector2(s.x*0.5, s.y*0.25), p + Vector2(s.x*0.25, s.y*0.5), p + Vector2(-s.x*0.5, s.y*0.5)])
-			draw_colored_polygon(pts, hazard_color)
-			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[3],pts[4],pts[5],pts[0]]), hazard_color.lightened(0.35), 3.0)
-		elif level_shape == 2:
-			var pts := PackedVector2Array([p + Vector2(0,-s.y*0.5), p + Vector2(s.x*0.5,0), p + Vector2(0,s.y*0.5), p + Vector2(-s.x*0.5,0)])
-			draw_colored_polygon(pts, hazard_color)
-			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[3],pts[0]]), hazard_color.lightened(0.35), 3.0)
-		else:
-			var pts := PackedVector2Array([p + Vector2(-s.x*0.5,-s.y*0.5), p + Vector2(s.x*0.5,-s.y*0.5), p + Vector2(0,s.y*0.5)])
-			draw_colored_polygon(pts, hazard_color)
-			draw_polyline(PackedVector2Array([pts[0],pts[1],pts[2],pts[0]]), hazard_color.lightened(0.35), 3.0)
+	var points := _hazard_polygon(h.position, h.size, h.shape, int(score / 1000) % 4)
+	var outline := points.duplicate()
+	outline.append(points[0])
+	draw_colored_polygon(points, hazard_color)
+	draw_polyline(outline, hazard_color.lightened(0.35), 3.0, true)
 
 func _hazard_polygon(p: Vector2, s: Vector2, kind: String, theme_index: int) -> PackedVector2Array:
-	# Every 1000-point theme changes the silhouette of triangles AND diamonds.
+	# The same polygon drives both drawing and collision: no invisible AABB corners.
 	var points := PackedVector2Array()
 	if kind == "triangle":
 		match theme_index:
-			0:
-				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)])
-			1:
-				points = PackedVector2Array([Vector2(-0.5, -0.35), Vector2(0.5, -0.35), Vector2(0, 0.5)])
-			2:
-				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, -0.15), Vector2(0.3, 0.5), Vector2(-0.3, 0.5), Vector2(-0.5, -0.15)])
-			_:
-				points = PackedVector2Array([Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.15), Vector2(0, 0.5), Vector2(-0.5, 0.15)])
+			0: points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)])
+			1: points = PackedVector2Array([Vector2(-0.5, -0.35), Vector2(0.5, -0.35), Vector2(0, 0.5)])
+			2: points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, -0.15), Vector2(0.3, 0.5), Vector2(-0.3, 0.5), Vector2(-0.5, -0.15)])
+			_: points = PackedVector2Array([Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.15), Vector2(0, 0.5), Vector2(-0.5, 0.15)])
+	elif kind == "star":
+		for i in range(10):
+			var angle := -PI * 0.5 + TAU * float(i) / 10.0
+			var radius := 0.5 if i % 2 == 0 else 0.23
+			points.append(Vector2(cos(angle) * radius, sin(angle) * radius))
+	elif kind == "bar" or kind == "block":
+		if theme_index == 0:
+			points = PackedVector2Array([Vector2(-0.5,-0.5), Vector2(0.5,-0.5), Vector2(0.5,0.5), Vector2(-0.5,0.5)])
+		elif theme_index == 1:
+			points = PackedVector2Array([Vector2(-0.5,-0.25), Vector2(-0.25,-0.5), Vector2(0.5,-0.5), Vector2(0.5,0.25), Vector2(0.25,0.5), Vector2(-0.5,0.5)])
+		elif theme_index == 2:
+			points = PackedVector2Array([Vector2(0,-0.5), Vector2(0.5,0), Vector2(0,0.5), Vector2(-0.5,0)])
+		else:
+			points = PackedVector2Array([Vector2(-0.5,-0.5), Vector2(0.5,-0.5), Vector2(0,0.5)])
 	else:
 		match theme_index:
-			0:
-				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, 0), Vector2(0, 0.5), Vector2(-0.5, 0)])
-			1:
-				points = PackedVector2Array([Vector2(-0.38, -0.5), Vector2(0.38, -0.5), Vector2(0.5, 0.25), Vector2(0, 0.5), Vector2(-0.5, 0.25)])
-			2:
-				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, -0.25), Vector2(0.38, 0.38), Vector2(0, 0.5), Vector2(-0.38, 0.38), Vector2(-0.5, -0.25)])
-			_:
-				points = PackedVector2Array([Vector2(0, -0.5), Vector2(0.5, -0.1), Vector2(0.25, 0.5), Vector2(-0.25, 0.5), Vector2(-0.5, -0.1)])
+			0: points = PackedVector2Array([Vector2(0,-0.5), Vector2(0.5,0), Vector2(0,0.5), Vector2(-0.5,0)])
+			1: points = PackedVector2Array([Vector2(-0.38,-0.5), Vector2(0.38,-0.5), Vector2(0.5,0.25), Vector2(0,0.5), Vector2(-0.5,0.25)])
+			2: points = PackedVector2Array([Vector2(0,-0.5), Vector2(0.5,-0.25), Vector2(0.38,0.38), Vector2(0,0.5), Vector2(-0.38,0.38), Vector2(-0.5,-0.25)])
+			_: points = PackedVector2Array([Vector2(0,-0.5), Vector2(0.5,-0.1), Vector2(0.25,0.5), Vector2(-0.25,0.5), Vector2(-0.5,-0.1)])
 	for i in range(points.size()):
 		points[i] = p + Vector2(points[i].x * s.x, points[i].y * s.y)
 	return points
