@@ -460,7 +460,7 @@ func _process(delta: float) -> void:
 		var super_orb: Dictionary = super_orbs[i]
 		super_orb.position.y += float(super_orb.speed) * delta
 		super_orbs[i] = super_orb
-		if player.distance_to(super_orb.position) < PLAYER_RADIUS + 22.0:
+		if player.distance_to(super_orb.position) < PLAYER_RADIUS + 25.5:
 			_activate_skin_ability()
 			super_orbs.remove_at(i)
 			continue
@@ -898,11 +898,16 @@ func _draw() -> void:
 		draw_circle(p, 26.0, Color(0.2, 0.95, 1.0, 0.14))
 	for super_orb in super_orbs:
 		var sp: Vector2 = super_orb.position
-		draw_circle(sp, 31.0, Color(1.0, 0.18, 0.72, 0.18))
-		draw_circle(sp, 22.0, Color(1.0, 0.22, 0.72))
-		draw_arc(sp, 28.0, 0.0, TAU, 48, Color(0.55, 0.92, 1.0), 4.0)
-		draw_line(sp + Vector2(-11, 0), sp + Vector2(11, 0), Color.WHITE, 3.0)
-		draw_line(sp + Vector2(0, -11), sp + Vector2(0, 11), Color.WHITE, 3.0)
+		# High-visibility orange power core with layered neon bloom.
+		draw_circle(sp, 39.0, Color(1.0, 0.30, 0.025, 0.075))
+		draw_circle(sp, 34.0, Color(1.0, 0.36, 0.025, 0.14))
+		draw_circle(sp, 29.0, Color(1.0, 0.48, 0.035, 0.24))
+		draw_arc(sp, 31.0, 0.0, TAU, 64, Color(1.0, 0.34, 0.035, 0.48), 7.0, true)
+		draw_arc(sp, 28.0, 0.0, TAU, 64, Color(1.0, 0.72, 0.20, 1.0), 3.5, true)
+		draw_circle(sp, 25.3, Color(1.0, 0.34, 0.025, 1.0))
+		draw_circle(sp, 19.0, Color(1.0, 0.68, 0.12, 1.0))
+		draw_circle(sp + Vector2(-7.0, -8.0), 6.0, Color(1.0, 0.94, 0.62, 0.95))
+		draw_circle(sp + Vector2(8.0, 9.0), 3.0, Color(1.0, 0.92, 0.52, 0.9))
 	for fragment in laser_debris:
 		var fp: Vector2 = fragment.position
 		var fs: float = float(fragment.size)
@@ -1047,7 +1052,7 @@ func _draw_hud() -> void:
 		var combo_label := "COMBO x" + str(combo)
 		_draw_text(combo_label, Vector2(0, 226), 22, Color(0.85, 0.55, 1.0), true, 0.0, W)
 	if not super_orbs.is_empty():
-		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, Color(1.0, 0.42, 0.82))
+		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, Color(1.0, 0.58, 0.12))
 	if ability_timer > 0.0:
 		_draw_text(ui_text("ABILITY_ACTIVE") + "  " + str(snappedf(ability_timer, 0.1)), Vector2(36, 280), 17, Color(0.4, 1.0, 0.75))
 	draw_rect(PAUSE_RECT, Color(0.12, 0.2, 0.32, 0.8), true)
