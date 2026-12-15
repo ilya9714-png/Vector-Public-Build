@@ -638,41 +638,49 @@ func _clear_laser_path() -> void:
 		print("VECTOR_SUPER_LASER_CLEARED=", cleared)
 
 func _resolve_shard_collisions() -> void:
+	# Stars, diamonds and shards are dynamic bodies. Resolve each pair once,
+	# separating them before reflecting relative velocity to avoid tunnelling.
 	for i in range(hazards.size()):
-		if hazards[i].shape != "shard":
+		var moving: Dictionary = hazards[i]
+		if not ["shard", "star", "diamond"].has(str(moving.shape)):
 			continue
-		var shard: Dictionary = hazards[i]
-		var shard_velocity: Vector2 = shard.velocity
+		var velocity: Vector2 = moving.get("velocity", Vector2(0.0, float(moving.get("speed", 0.0))))
 		for j in range(hazards.size()):
 			if i == j:
 				continue
-			var obstacle: Dictionary = hazards[j]
-			var overlap_x := (float(shard.size.x) + float(obstacle.size.x)) * 0.5 - absf(shard.position.x - obstacle.position.x)
-			var overlap_y := (float(shard.size.y) + float(obstacle.size.y)) * 0.5 - absf(shard.position.y - obstacle.position.y)
+			var other: Dictionary = hazards[j]
+			var other_is_dynamic := ["shard", "star", "diamond"].has(str(other.shape))
+			if other_is_dynamic and j < i:
+				continue
+			var overlap_x := (float(moving.size.x) + float(other.size.x)) * 0.5 - absf(moving.position.x - other.position.x)
+			var overlap_y := (float(moving.size.y) + float(other.size.y)) * 0.5 - absf(moving.position.y - other.position.y)
 			if overlap_x <= 0.0 or overlap_y <= 0.0:
 				continue
 			var normal := Vector2.ZERO
 			if overlap_x < overlap_y:
-				normal.x = signf(shard.position.x - obstacle.position.x)
+				normal.x = signf(moving.position.x - other.position.x)
 				if is_zero_approx(normal.x):
-					normal.x = -signf(shard_velocity.x) if not is_zero_approx(shard_velocity.x) else 1.0
-				shard.position.x += normal.x * (overlap_x + 0.5)
+					normal.x = -signf(velocity.x) if not is_zero_approx(velocity.x) else 1.0
+				moving.position.x += normal.x * (overlap_x + 0.5)
 			else:
-				normal.y = signf(shard.position.y - obstacle.position.y)
+				normal.y = signf(moving.position.y - other.position.y)
 				if is_zero_approx(normal.y):
 					normal.y = -1.0
-				shard.position.y += normal.y * (overlap_y + 0.5)
-			var obstacle_velocity := Vector2.ZERO
-			if obstacle.shape == "shard":
-				obstacle_velocity = obstacle.velocity
+				moving.position.y += normal.y * (overlap_y + 0.5)
+			var other_velocity := Vector2.ZERO
+			if other_is_dynamic:
+				other_velocity = other.get("velocity", Vector2(0.0, float(other.get("speed", 0.0))))
 			else:
-				obstacle_velocity.y = float(obstacle.speed)
-			var relative_velocity := shard_velocity - obstacle_velocity
-			if relative_velocity.dot(normal) < 0.0:
-				relative_velocity = relative_velocity.bounce(normal) * 0.82
-				shard_velocity = relative_velocity + obstacle_velocity
-		shard.velocity = shard_velocity
-		hazards[i] = shard
+				other_velocity.y = float(other.get("speed", 0.0))
+			var relative := velocity - other_velocity
+			if relative.dot(normal) < 0.0:
+				velocity = relative.bounce(normal) * 0.86 + other_velocity
+				if other_is_dynamic:
+					var other_relative: Vector2 = other_velocity - velocity
+					other.velocity = other_relative.bounce(-normal) * 0.86 + velocity
+					hazards[j] = other
+		moving.velocity = velocity
+		hazards[i] = moving
 
 func _circle_aabb_normal(circle: Vector2, radius: float, rect_center: Vector2, rect_size: Vector2) -> Vector2:
 	var half := rect_size * 0.5
@@ -981,29 +989,68 @@ func _draw_background() -> void:
 		[Color(0.055,0.055,0.065), Color(0.8,0.85,1.0,0.17)],
 		[Color(0.035,0.025,0.008), Color(1.0,0.72,0.15,0.18)]
 	]
-	var palette: Array = palettes[selected_world]
+	var world := clampi(selected_world, 0, 9)
+	var palette: Array = palettes[world]
 	var base: Color = palette[0]
-	var grid: Color = palette[1]
+	var accent: Color = palette[1]
 	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), base, true)
-	if selected_world == 1:
-		for i in range(36):
-			var star := Vector2(fposmod(float(i * 173 + 41), W), fposmod(float(i * 293 + 17), H))
-			draw_circle(star, 1.2 + float(i % 3) * 0.6, Color(0.65,0.82,1.0,0.7))
-	elif selected_world == 2:
-		for i in range(8):
-			var orb := Vector2(fposmod(float(i * 137 + 60), W), fposmod(float(i * 211 + 80), H))
-			draw_circle(orb, 46.0 + float(i % 3) * 16.0, Color(0.5,0.2,0.9,0.035))
-	elif selected_world == 3:
-		for i in range(12):
-			var x := float(i) * 68.0
-			draw_line(Vector2(x, 0), Vector2(x - 100, H), Color(1.0,0.22,0.035,0.08), 8.0)
-	for x in range(0, int(W) + 1, 60):
-		draw_line(Vector2(x, 0), Vector2(x, H), grid, 1.0)
-	for y in range(0, int(H) + 1, 60):
-		draw_line(Vector2(0, y), Vector2(W, y), grid, 1.0)
-	if selected_world == 4 or selected_world == 6:
-		for y in range(0, 1280, 100):
-			draw_line(Vector2(0,y), Vector2(W,y), grid.lightened(0.18), 2.0)
+	var drift := fposmod(cosmetic_time * (24.0 + float(world) * 3.0), 120.0)
+	match world:
+		0: # Vector grid
+			for x in range(0, int(W) + 1, 60):
+				draw_line(Vector2(x, 0), Vector2(x, H), accent, 1.0)
+			for y in range(0, int(H) + 1, 60):
+				draw_line(Vector2(0, y), Vector2(W, y), accent, 1.0)
+		1: # Deep space
+			for i in range(72):
+				var p := Vector2(fposmod(float(i * 173 + 41), W), fposmod(float(i * 293 + 17) + drift * float(i % 3 + 1), H))
+				draw_circle(p, 1.0 + float(i % 4) * 0.55, Color(0.68,0.84,1.0,0.45 + float(i % 3) * 0.15))
+		2: # Nebula
+			for i in range(14):
+				var p := Vector2(fposmod(float(i * 137 + 60) + sin(cosmetic_time * 0.22 + i) * 34.0, W), fposmod(float(i * 211 + 80), H))
+				draw_circle(p, 42.0 + float(i % 4) * 19.0, Color(0.56,0.22,0.95,0.035))
+				draw_arc(p, 48.0 + float(i % 4) * 18.0, cosmetic_time * 0.08, cosmetic_time * 0.08 + PI, 32, accent, 1.2)
+		3: # Magma
+			for i in range(16):
+				var x := float(i) * 52.0
+				var sway := sin(cosmetic_time * 0.7 + i) * 34.0
+				draw_line(Vector2(x + sway, 0), Vector2(x - 100.0 - sway, H), Color(1.0,0.22,0.035,0.09), 7.0)
+		4: # Neon city
+			for i in range(12):
+				var x := float(i) * 66.0
+				var building_h := 110.0 + float((i * 73) % 250)
+				draw_rect(Rect2(x, H - building_h, 44.0, building_h), Color(0.02,0.12,0.16,0.72), true)
+				for wy in range(0, int(building_h) - 12, 32):
+					draw_rect(Rect2(x + 9.0, H - building_h + float(wy) + 8.0, 5.0, 9.0), Color(0.12,0.95,0.82,0.38), true)
+		5: # Matrix rain
+			for i in range(22):
+				var x := float(i) * 34.0
+				var y := fposmod(float(i * 83) + drift * float(i % 4 + 1), H)
+				for k in range(5):
+					draw_line(Vector2(x, y - float(k) * 22.0), Vector2(x, y - float(k) * 22.0 + 10.0), Color(0.25,1.0,0.48,0.65 - float(k) * 0.1), 2.0)
+		6: # Synthwave horizon
+			for y in range(0, 900, 70):
+				draw_line(Vector2(0, float(y)), Vector2(W, float(y)), accent, 1.0)
+			for x in range(-400, 1200, 80):
+				draw_line(Vector2(W * 0.5, 720.0), Vector2(float(x), H), Color(1.0,0.2,0.55,0.2), 1.5)
+			draw_arc(Vector2(W * 0.5, 700.0), 170.0, PI, TAU, 48, accent, 3.0)
+		7: # Ice fracture
+			for i in range(18):
+				var p := Vector2(fposmod(float(i * 97), W), fposmod(float(i * 211) + drift, H))
+				draw_line(p, p + Vector2(26.0 + float(i % 4) * 9.0, -58.0), Color(0.5,1.0,0.78,0.2), 2.0)
+		8: # Lunar surface
+			for i in range(16):
+				var p := Vector2(fposmod(float(i * 113 + 22), W), fposmod(float(i * 197 + 40), H))
+				draw_arc(p, 18.0 + float(i % 5) * 7.0, 0.0, TAU, 24, Color(0.85,0.9,1.0,0.17), 2.0)
+				draw_circle(p, 2.0, Color(0.9,0.95,1.0,0.25))
+		9: # Solar storm
+			for i in range(24):
+				var a := TAU * float(i) / 24.0 + cosmetic_time * 0.045
+				var inner := 170.0 + float(i % 4) * 36.0
+				var outer := 440.0 + float(i % 5) * 45.0
+				draw_line(Vector2(W * 0.5, H * 0.38) + Vector2(cos(a),sin(a))*inner, Vector2(W * 0.5,H*0.38) + Vector2(cos(a),sin(a))*outer, Color(1.0,0.65,0.12,0.11), 3.0)
+	# A subtle edge frame ties every environment into the same VECTOR visual language.
+	draw_rect(Rect2(12.0, 12.0, W - 24.0, H - 24.0), Color(accent.r,accent.g,accent.b,0.06), false, 2.0, true)
 
 func _draw_hazard(h: Dictionary) -> void:
 	var hazard_color := _current_hazard_color()
