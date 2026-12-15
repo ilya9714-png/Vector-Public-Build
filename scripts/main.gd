@@ -83,6 +83,7 @@ var ability_timer := 0.0
 var ability_cooldown := 0.0
 var shield_charges := 0
 var ability_crystal_bonus := false
+var cosmetic_time := 0.0
 
 func _ready() -> void:
 	language = "ru" if OS.get_locale_language() == "ru" else "en"
@@ -317,7 +318,7 @@ func _load_stats() -> void:
 	if cfg.load("user://vector.cfg") == OK:
 		best = int(cfg.get_value("stats", "best", 0))
 		sound_enabled = bool(cfg.get_value("settings", "sound", true))
-		player_skin = clampi(int(cfg.get_value("settings", "player_skin", 0)), 0, 6)
+		player_skin = clampi(int(cfg.get_value("settings", "player_skin", 0)), 0, 16)
 		recent_scores = []
 		for value in cfg.get_value("stats", "recent", []):
 			recent_scores.append(int(value))
@@ -326,7 +327,7 @@ func _load_stats() -> void:
 		unlocked_skins = [0, 1, 2, 3]
 		for value in cfg.get_value("wallet", "unlocked_skins", [0, 1, 2, 3]):
 			var skin_id := int(value)
-			if skin_id >= 0 and skin_id <= 6 and not unlocked_skins.has(skin_id):
+			if skin_id >= 0 and skin_id <= 16 and not unlocked_skins.has(skin_id):
 				unlocked_skins.append(skin_id)
 		player_skin = clampi(int(cfg.get_value("settings", "player_skin", player_skin)), 0, 16)
 		selected_world = clampi(int(cfg.get_value("cosmetics", "world", 0)), 0, 9)
@@ -388,6 +389,9 @@ func _start_game() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	cosmetic_time += delta
+	if game_state == "shop":
+		queue_redraw()
 	if sound_switch_button != null:
 		sound_switch_button.visible = game_state == "settings"
 	if game_state != "playing":
@@ -1036,6 +1040,7 @@ func _hazard_polygon(p: Vector2, s: Vector2, kind: String, theme_index: int) -> 
 	return points
 
 func _draw_player() -> void:
+	_draw_cosmetic_trail()
 	if selected_trail > 0:
 		var trail_colors := [Color(0.2,0.95,1.0), Color(1.0,0.42,0.08), Color(0.7,0.25,1.0), Color(0.2,1.0,0.48), Color(1.0,0.82,0.18), Color(1.0,0.25,0.55), Color(0.35,0.55,1.0), Color(0.95,0.95,1.0), Color(0.2,1.0,0.85), Color(1.0,0.45,0.2)]
 		var tc: Color = trail_colors[selected_trail]
@@ -1227,6 +1232,36 @@ func _shop_purchase_or_equip(category: int, index: int) -> void:
 		4: selected_hud = index
 	_save_stats()
 
+
+func _draw_cosmetic_trail() -> void:
+	var colors := [Color(0.2,0.95,1.0),Color(1.0,0.42,0.08),Color(0.7,0.25,1.0),Color(0.2,1.0,0.48),Color(1.0,0.82,0.18),Color(1.0,0.25,0.55),Color(0.35,0.55,1.0),Color(0.95,0.95,1.0),Color(0.2,1.0,0.85),Color(1.0,0.45,0.2)]
+	var c: Color = colors[clampi(selected_trail,0,9)]
+	for i in range(7):
+		var p := player + Vector2(sin(cosmetic_time*2.0+i*0.7)*float(selected_trail+1)*2.5,24.0+i*10.0)
+		var alpha := 0.55-float(i)*0.065
+		match selected_trail:
+			0: draw_circle(p,8.0-float(i)*0.7,Color(c.r,c.g,c.b,alpha))
+			1: draw_colored_polygon(PackedVector2Array([p+Vector2(0,-5),p+Vector2(5,5),p+Vector2(-5,5)]),Color(c.r,c.g,c.b,alpha))
+			2: draw_arc(p,7.0,cosmetic_time,cosmetic_time+PI*1.6,16,Color(c.r,c.g,c.b,alpha),2.5)
+			3: draw_rect(Rect2(p-Vector2(4,4),Vector2(8,8)),Color(c.r,c.g,c.b,alpha),true)
+			4: draw_line(p+Vector2(-5,0),p+Vector2(5,0),Color(c.r,c.g,c.b,alpha),3.0)
+			5: draw_circle(p,4.0+float(i%2)*2.0,Color(c.r,c.g,c.b,alpha))
+			6: draw_colored_polygon(PackedVector2Array([p+Vector2(0,-7),p+Vector2(2,-2),p+Vector2(7,0),p+Vector2(2,2),p+Vector2(0,7),p+Vector2(-2,2),p+Vector2(-7,0),p+Vector2(-2,-2)]),Color(c.r,c.g,c.b,alpha))
+			7: draw_line(p+Vector2(-7,-3),p+Vector2(7,3),Color(c.r,c.g,c.b,alpha),2.0)
+			8: draw_arc(p,5.0,0.0,TAU,16,Color(c.r,c.g,c.b,alpha),2.0)
+			9: draw_line(p+Vector2(-4,-5),p+Vector2(4,5),Color(c.r,c.g,c.b,alpha),4.0)
+
+func _draw_burst_preview(center: Vector2, style: int, color: Color) -> void:
+	for k in range(10):
+		var a := TAU*float(k)/10.0 + cosmetic_time*0.25
+		var tip := center+Vector2(cos(a),sin(a))*(20.0+float((k+style)%3)*5.0)
+		match style%5:
+			0: draw_line(center,tip,color,2.5)
+			1: draw_circle(tip,3.0,color)
+			2: draw_colored_polygon(PackedVector2Array([tip,center+Vector2(cos(a+0.2),sin(a+0.2))*12.0,center+Vector2(cos(a-0.2),sin(a-0.2))*12.0]),color)
+			3: draw_rect(Rect2(tip-Vector2(3,3),Vector2(6,6)),color,true)
+			4: draw_arc(center,20.0,a,a+PI*0.65,16,color,2.5)
+
 func _draw_shop() -> void:
 	_draw_text("VECTOR / CUSTOMIZE", Vector2(0, 340), 36, Color(0.55,0.9,1.0), true)
 	_draw_text("◆  " + str(coins), Vector2(0, 390), 22, Color(1.0,0.78,0.22), true)
@@ -1250,10 +1285,29 @@ func _draw_shop() -> void:
 		draw_rect(rect, Color(0.25,0.85,1.0,0.95) if equipped else Color(0.14,0.38,0.54,0.85), false, 2.0, true)
 		var accent_colors := [Color(0.25,0.9,1.0),Color(1.0,0.48,0.12),Color(0.72,0.35,1.0),Color(0.2,1.0,0.55),Color(1.0,0.82,0.2),Color(1.0,0.3,0.58),Color(0.35,0.58,1.0),Color(0.9,0.95,1.0),Color(0.2,1.0,0.85),Color(1.0,0.55,0.25)]
 		var accent: Color = accent_colors[index]
-		draw_circle(rect.position + Vector2(76,70), 43.0, Color(accent.r,accent.g,accent.b,0.09))
-		draw_circle(rect.position + Vector2(76,70), 28.0, Color(accent.r,accent.g,accent.b,0.18))
-		draw_arc(rect.position + Vector2(76,70), 27.0, 0.0, TAU, 48, accent, 4.0, true)
-		draw_circle(rect.position + Vector2(76,70), 13.0, accent)
+		var preview := rect.position + Vector2(76,70)
+		draw_circle(preview,43.0,Color(accent.r,accent.g,accent.b,0.09))
+		draw_circle(preview,28.0,Color(accent.r,accent.g,accent.b,0.18))
+		match shop_category:
+			0:
+				draw_circle(preview,19.0,accent)
+				draw_arc(preview,29.0,cosmetic_time,cosmetic_time+PI*1.5,32,Color.WHITE,3.0)
+				for k in range(index%4+1):
+					var a := TAU*float(k)/float(index%4+1)+cosmetic_time
+					draw_circle(preview+Vector2(cos(a),sin(a))*34.0,3.0,accent.lightened(0.4))
+			1:
+				draw_circle(preview,25.0,Color(accent.r,accent.g,accent.b,0.15))
+				for k in range(8):
+					draw_line(preview,preview+Vector2(cos(k*TAU/8.0),sin(k*TAU/8.0))*36.0,accent,2.0)
+			2:
+				for k in range(5):
+					draw_circle(preview+Vector2(sin(cosmetic_time+k)*9.0,float(k-2)*9.0),5.0,accent)
+			3:
+				_draw_burst_preview(preview,index,accent)
+			4:
+				draw_rect(Rect2(preview-Vector2(29,25),Vector2(58,50)),Color(accent.r,accent.g,accent.b,0.12),true)
+				draw_rect(Rect2(preview-Vector2(29,25),Vector2(58,50)),accent,false,2.0,true)
+				draw_circle(preview,7.0,accent)
 		_draw_text(str(item.name), rect.position + Vector2(140,57), 23, Color.WHITE)
 		_draw_text(("COLLECTION  /  " if language == "en" else "КОЛЛЕКЦИЯ  /  ") + str(index+1).pad_zeros(2), rect.position + Vector2(140,84), 13, Color(0.48,0.68,0.82))
 		var status := ("EQUIPPED" if language == "en" else "ВЫБРАНО") if equipped else (("OWNED • TAP TO USE" if language == "en" else "КУПЛЕНО • НАЖМИ") if owned else str(item.price) + " ◆")
