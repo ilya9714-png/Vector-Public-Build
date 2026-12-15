@@ -24,7 +24,6 @@ const MISSIONS_RECT := Rect2(150.0, 850.0, 420.0, 82.0)
 const SHOP_RECT := Rect2(150.0, 955.0, 420.0, 82.0)
 const MISSION_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
 const MISSION_CLAIM_RECTS := [Rect2(500.0, 498.0, 170.0, 76.0), Rect2(500.0, 638.0, 170.0, 76.0), Rect2(500.0, 778.0, 170.0, 76.0)]
-const SHOP_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
 const SHOP_TABS := [Rect2(20.0, 420.0, 128.0, 58.0), Rect2(160.0, 420.0, 128.0, 58.0), Rect2(300.0, 420.0, 128.0, 58.0), Rect2(440.0, 420.0, 128.0, 58.0), Rect2(580.0, 420.0, 120.0, 58.0)]
 const SHOP_ITEM_RECTS := [Rect2(42.0, 520.0, 636.0, 142.0), Rect2(42.0, 680.0, 636.0, 142.0), Rect2(42.0, 840.0, 636.0, 142.0)]
 const SHOP_PREV_RECT := Rect2(190.0, 1000.0, 130.0, 58.0)
@@ -940,7 +939,9 @@ func _draw() -> void:
 		var fp: Vector2 = fragment.position
 		var fs: float = float(fragment.size)
 		var points := PackedVector2Array([fp + Vector2(0, -fs), fp + Vector2(fs * 0.75, fs * 0.45), fp + Vector2(-fs * 0.6, fs * 0.7)])
-		draw_colored_polygon(points, Color(1.0, 0.55, 0.18, clampf(float(fragment.life) * 1.8, 0.0, 1.0)))
+		var burst_colors := [Color(1.0,0.55,0.18),Color(0.25,0.85,1.0),Color(1.0,0.3,0.12),Color(0.72,0.35,1.0),Color(1.0,0.85,0.35),Color(0.3,1.0,0.55),Color(1.0,0.35,0.65),Color(0.7,0.9,1.0),Color(0.25,1.0,0.9),Color(1.0,0.65,0.2)]
+		var bc: Color = burst_colors[selected_burst]
+		draw_colored_polygon(points, Color(bc.r,bc.g,bc.b,clampf(float(fragment.life)*1.8,0.0,1.0)))
 	if laser_flash > 0.0:
 		var beam_rect := Rect2(player.x - LASER_WIDTH * 0.5, 0.0, LASER_WIDTH, player.y - 20.0)
 		draw_rect(beam_rect, Color(0.2, 0.9, 1.0, 0.10))
@@ -1111,7 +1112,9 @@ func _draw_player() -> void:
 				draw_line(player + Vector2(-18,0), player + Vector2(18,0), Color.WHITE, 2.0)
 
 func _draw_hud() -> void:
-	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
+	var hud_colors := [Color(0.55,0.9,1.0),Color(1.0,0.68,0.28),Color(0.78,0.55,1.0),Color(0.45,1.0,0.65),Color(1.0,0.86,0.4),Color(1.0,0.48,0.68),Color(0.5,0.72,1.0),Color(0.9,0.96,1.0),Color(0.42,1.0,0.9),Color(1.0,0.62,0.3)]
+	var hud_accent: Color = hud_colors[selected_hud]
+	_draw_text("VECTOR", Vector2(36, 58), 30, hud_accent)
 	_draw_text(ui_text("SCORE") + "  " + str(score), Vector2(36, 112), 27, Color(0.03, 0.10, 0.18) if not dark_theme else Color.WHITE)
 	_draw_text(ui_text("BEST") + "  " + str(best), Vector2(36, 151), 19, Color(0.18, 0.30, 0.42) if not dark_theme else Color(0.58, 0.68, 0.8))
 	_draw_text(ui_text("LEVEL") + "  " + str(int(score / 500) + 1), Vector2(36, 184), 17, Color(0.12, 0.28, 0.42) if not dark_theme else Color(0.72, 0.82, 0.96))
@@ -1123,7 +1126,7 @@ func _draw_hud() -> void:
 		var combo_label := "COMBO x" + str(combo)
 		_draw_text(combo_label, Vector2(0, 226), 22, Color(0.85, 0.55, 1.0), true, 0.0, W)
 	if not super_orbs.is_empty():
-		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, Color(1.0, 0.58, 0.12))
+		_draw_text(ui_text("SUPER_READY"), Vector2(36, 254), 17, hud_accent)
 	if ability_timer > 0.0:
 		_draw_text(ui_text("ABILITY_ACTIVE") + "  " + str(snappedf(ability_timer, 0.1)), Vector2(36, 280), 17, Color(0.4, 1.0, 0.75))
 	draw_rect(PAUSE_RECT, Color(0.12, 0.2, 0.32, 0.8), true)
