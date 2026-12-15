@@ -25,8 +25,11 @@ const SHOP_RECT := Rect2(150.0, 955.0, 420.0, 82.0)
 const MISSION_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
 const MISSION_CLAIM_RECTS := [Rect2(500.0, 498.0, 170.0, 76.0), Rect2(500.0, 638.0, 170.0, 76.0), Rect2(500.0, 778.0, 170.0, 76.0)]
 const SHOP_HOME_RECT := Rect2(150.0, 1080.0, 420.0, 82.0)
-const SHOP_ITEM_RECTS := [Rect2(60.0, 470.0, 600.0, 110.0), Rect2(60.0, 620.0, 600.0, 110.0), Rect2(60.0, 770.0, 600.0, 110.0)]
-const SHOP_SHIELD_RECT := Rect2(60.0, 920.0, 600.0, 92.0)
+const SHOP_TABS := [Rect2(20.0, 420.0, 128.0, 58.0), Rect2(160.0, 420.0, 128.0, 58.0), Rect2(300.0, 420.0, 128.0, 58.0), Rect2(440.0, 420.0, 128.0, 58.0), Rect2(580.0, 420.0, 120.0, 58.0)]
+const SHOP_ITEM_RECTS := [Rect2(42.0, 520.0, 636.0, 142.0), Rect2(42.0, 680.0, 636.0, 142.0), Rect2(42.0, 840.0, 636.0, 142.0)]
+const SHOP_PREV_RECT := Rect2(190.0, 1000.0, 130.0, 58.0)
+const SHOP_NEXT_RECT := Rect2(400.0, 1000.0, 130.0, 58.0)
+const SHOP_HOME_RECT := Rect2(150.0, 1100.0, 420.0, 82.0)
 const CORE_COLOR := Color(1.0, 0.62, 0.16)
 const CORE_GLOW := Color(1.0, 0.42, 0.08, 0.16)
 
@@ -66,6 +69,13 @@ const dark_theme := true
 var recent_scores: Array[int] = []
 var coins := 0
 var unlocked_skins: Array[int] = [0, 1, 2, 3]
+var shop_category := 0
+var shop_page := 0
+var selected_world := 0
+var selected_trail := 0
+var selected_burst := 0
+var selected_hud := 0
+var owned_cosmetics: Array[String] = ["skin_0", "skin_1", "skin_2", "skin_3", "skin_4", "skin_5", "skin_6", "world_0", "trail_0", "burst_0", "hud_0"]
 var mission_progress: Array[int] = [0, 0, 0]
 var mission_claimed: Array[bool] = [false, false, false]
 var run_energy_collected := 0
@@ -319,6 +329,12 @@ func _load_stats() -> void:
 			var skin_id := int(value)
 			if skin_id >= 0 and skin_id <= 6 and not unlocked_skins.has(skin_id):
 				unlocked_skins.append(skin_id)
+		player_skin = clampi(int(cfg.get_value("settings", "player_skin", player_skin)), 0, 16)
+		selected_world = clampi(int(cfg.get_value("cosmetics", "world", 0)), 0, 9)
+		selected_trail = clampi(int(cfg.get_value("cosmetics", "trail", 0)), 0, 9)
+		selected_burst = clampi(int(cfg.get_value("cosmetics", "burst", 0)), 0, 9)
+		selected_hud = clampi(int(cfg.get_value("cosmetics", "hud", 0)), 0, 9)
+		owned_cosmetics = cfg.get_value("cosmetics", "owned", owned_cosmetics)
 		var saved_progress = cfg.get_value("missions", "progress", [0, 0, 0])
 		var saved_claimed = cfg.get_value("missions", "claimed", [false, false, false])
 		for i in range(3):
@@ -335,6 +351,11 @@ func _save_stats() -> void:
 	cfg.set_value("stats", "recent", recent_scores.slice(0, 5))
 	cfg.set_value("wallet", "coins", coins)
 	cfg.set_value("wallet", "unlocked_skins", unlocked_skins)
+	cfg.set_value("cosmetics", "owned", owned_cosmetics)
+	cfg.set_value("cosmetics", "world", selected_world)
+	cfg.set_value("cosmetics", "trail", selected_trail)
+	cfg.set_value("cosmetics", "burst", selected_burst)
+	cfg.set_value("cosmetics", "hud", selected_hud)
 	cfg.set_value("wallet", "shield_charges", shield_charges)
 	cfg.set_value("missions", "progress", mission_progress)
 	cfg.set_value("missions", "claimed", mission_claimed)
@@ -819,16 +840,23 @@ func _handle_press(position: Vector2) -> void:
 		queue_redraw()
 		return
 	if game_state == "shop":
-		if SHOP_SHIELD_RECT.has_point(position):
-			if coins >= 75:
-				coins -= 75
-				shield_charges += 1
-				_save_stats()
+		for i in range(5):
+			if SHOP_TABS[i].has_point(position):
+				shop_category = i
+				shop_page = 0
+				queue_redraw()
+				return
+		if SHOP_PREV_RECT.has_point(position):
+			shop_page = maxi(0, shop_page - 1)
+			queue_redraw()
+			return
+		if SHOP_NEXT_RECT.has_point(position):
+			shop_page = mini(3, shop_page + 1)
 			queue_redraw()
 			return
 		for i in range(3):
 			if SHOP_ITEM_RECTS[i].has_point(position):
-				_buy_skin(i + 4)
+				_shop_purchase_or_equip(shop_category, shop_page * 3 + i)
 				queue_redraw()
 				return
 		if SHOP_HOME_RECT.grow(18.0).has_point(position):
@@ -929,13 +957,41 @@ func _draw() -> void:
 		_draw_game_over()
 
 func _draw_background() -> void:
-	var base := Color(0.018, 0.025, 0.055) if dark_theme else Color(0.91, 0.95, 1.0)
-	var grid := Color(0.12, 0.2, 0.32, 0.16) if dark_theme else Color(0.25, 0.38, 0.52, 0.16)
+	var palettes := [
+		[Color(0.018,0.025,0.055), Color(0.12,0.2,0.32,0.16)],
+		[Color(0.012,0.035,0.09), Color(0.12,0.55,0.95,0.22)],
+		[Color(0.035,0.012,0.075), Color(0.65,0.25,0.95,0.18)],
+		[Color(0.055,0.012,0.008), Color(1.0,0.28,0.04,0.18)],
+		[Color(0.008,0.045,0.055), Color(0.12,0.95,0.82,0.18)],
+		[Color(0.035,0.045,0.075), Color(0.9,0.82,0.58,0.16)],
+		[Color(0.018,0.018,0.045), Color(0.95,0.2,0.55,0.18)],
+		[Color(0.008,0.055,0.025), Color(0.2,1.0,0.4,0.18)],
+		[Color(0.055,0.055,0.065), Color(0.8,0.85,1.0,0.17)],
+		[Color(0.035,0.025,0.008), Color(1.0,0.72,0.15,0.18)]
+	]
+	var palette: Array = palettes[selected_world]
+	var base: Color = palette[0]
+	var grid: Color = palette[1]
 	draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), base, true)
+	if selected_world == 1:
+		for i in range(36):
+			var star := Vector2(fposmod(float(i * 173 + 41), W), fposmod(float(i * 293 + 17), H))
+			draw_circle(star, 1.2 + float(i % 3) * 0.6, Color(0.65,0.82,1.0,0.7))
+	elif selected_world == 2:
+		for i in range(8):
+			var orb := Vector2(fposmod(float(i * 137 + 60), W), fposmod(float(i * 211 + 80), H))
+			draw_circle(orb, 46.0 + float(i % 3) * 16.0, Color(0.5,0.2,0.9,0.035))
+	elif selected_world == 3:
+		for i in range(12):
+			var x := float(i) * 68.0
+			draw_line(Vector2(x, 0), Vector2(x - 100, H), Color(1.0,0.22,0.035,0.08), 8.0)
 	for x in range(0, int(W) + 1, 60):
 		draw_line(Vector2(x, 0), Vector2(x, H), grid, 1.0)
 	for y in range(0, int(H) + 1, 60):
 		draw_line(Vector2(0, y), Vector2(W, y), grid, 1.0)
+	if selected_world == 4 or selected_world == 6:
+		for y in range(0, 1280, 100):
+			draw_line(Vector2(0,y), Vector2(W,y), grid.lightened(0.18), 2.0)
 
 func _draw_hazard(h: Dictionary) -> void:
 	var hazard_color := _current_hazard_color()
@@ -979,6 +1035,11 @@ func _hazard_polygon(p: Vector2, s: Vector2, kind: String, theme_index: int) -> 
 	return points
 
 func _draw_player() -> void:
+	if selected_trail > 0:
+		var trail_colors := [Color(0.2,0.95,1.0), Color(1.0,0.42,0.08), Color(0.7,0.25,1.0), Color(0.2,1.0,0.48), Color(1.0,0.82,0.18), Color(1.0,0.25,0.55), Color(0.35,0.55,1.0), Color(0.95,0.95,1.0), Color(0.2,1.0,0.85), Color(1.0,0.45,0.2)]
+		var tc: Color = trail_colors[selected_trail]
+		for i in range(5):
+			draw_circle(player + Vector2(0, 20.0 + float(i) * 10.0), 9.0 - float(i) * 1.35, Color(tc.r,tc.g,tc.b,0.48 - float(i)*0.07))
 	draw_circle(player, 42.0, CORE_GLOW)
 	if player_skin == 0 and ability_timer > 0.0:
 		draw_arc(player, 48.0, 0.0, TAU, 64, Color(0.35, 1.0, 0.82, 0.95), 5.0)
@@ -1038,6 +1099,16 @@ func _draw_player() -> void:
 			draw_circle(player, 11.0, Color(0.02, 0.15, 0.08))
 			draw_arc(player, 31.0, 0.0, TAU, 48, Color(0.45, 1.0, 0.65), 4.0)
 			draw_line(player + Vector2(-28, 0), player + Vector2(28, 0), Color(0.8, 1.0, 0.85), 2.0)
+		7, 8, 9, 10, 11, 12, 13, 14, 15, 16:
+			var skin_colors := [Color(0.2,0.95,1.0),Color(1.0,0.38,0.08),Color(0.72,0.28,1.0),Color(0.2,1.0,0.48),Color(1.0,0.82,0.18),Color(1.0,0.25,0.55),Color(0.35,0.55,1.0),Color(0.95,0.95,1.0),Color(0.2,1.0,0.85),Color(1.0,0.45,0.2)]
+			var sc: Color = skin_colors[player_skin - 7]
+			draw_circle(player, 23.0, sc)
+			draw_circle(player, 14.0, sc.lightened(0.38))
+			draw_arc(player, 29.0, 0.0, TAU, 64, sc.lightened(0.45), 4.0, true)
+			if player_skin % 2 == 0:
+				draw_arc(player, 35.0, 0.4, 2.8, 32, sc, 3.0, true)
+			else:
+				draw_line(player + Vector2(-18,0), player + Vector2(18,0), Color.WHITE, 2.0)
 
 func _draw_hud() -> void:
 	_draw_text("VECTOR", Vector2(36, 58), 30, Color(0.55, 0.9, 1.0))
@@ -1098,24 +1169,87 @@ func _draw_missions() -> void:
 		_draw_button(MISSION_CLAIM_RECTS[i], status)
 	_draw_button(MISSION_HOME_RECT, ui_text("HOME"))
 
+func _shop_catalog(category: int) -> Array:
+	var names := [
+		["Aurora Core","Solar Flare","Void Crystal","Pulse Green","Holo Drone","Golden Comet","Rose Nova","Arctic Star","Quantum Ring","Prism Heart"],
+		["Cyber Grid","Deep Space","Nebula","Magma Core","Neon City","Matrix Rain","Synthwave","Frozen Rift","Moon Dust","Solar Storm"],
+		["Aqua Stream","Fire Trail","Violet Arc","Emerald Pulse","Gold Sparks","Rose Dust","Blue Comet","Prism Ribbon","Ion Wake","Solar Flare"],
+		["Glass Burst","Firework","Electric Shatter","Pixel Dissolve","Nova Shock","Crystal Bloom","Plasma Wave","Star Scatter","Quantum Fracture","Solar Impact"],
+		["Minimal Cyan","Amber Glass","Violet Frame","Matrix HUD","Gold Elite","Rose Neon","Arctic UI","Holo Panels","Prism Display","Vector Prime"]
+	]
+	var prices := [180,220,260,300,350,420,480,550,650,800]
+	var items: Array = []
+	for i in range(10):
+		items.append({"name": names[category][i], "price": prices[i] + category * 20, "id": _shop_item_id(category,i)})
+	return items
+
+func _shop_item_id(category: int, index: int) -> String:
+	return ["skin","world","trail","burst","hud"][category] + "_" + str(index)
+
+func _shop_is_equipped(category: int, index: int) -> bool:
+	match category:
+		0: return player_skin == index + 7
+		1: return selected_world == index
+		2: return selected_trail == index
+		3: return selected_burst == index
+		4: return selected_hud == index
+	return false
+
+func _shop_purchase_or_equip(category: int, index: int) -> void:
+	if index < 0 or index >= 10:
+		return
+	var item: Dictionary = _shop_catalog(category)[index]
+	var item_id: String = item.id
+	if not owned_cosmetics.has(item_id):
+		var price := int(item.price)
+		if coins < price:
+			return
+		coins -= price
+		owned_cosmetics.append(item_id)
+	match category:
+		0:
+			player_skin = index + 7
+			if not unlocked_skins.has(player_skin): unlocked_skins.append(player_skin)
+		1: selected_world = index
+		2: selected_trail = index
+		3: selected_burst = index
+		4: selected_hud = index
+	_save_stats()
+
 func _draw_shop() -> void:
-	_draw_text(ui_text("SHOP"), Vector2(0, 365), 46, Color(0.02, 0.38, 0.62) if not dark_theme else Color(0.55, 0.9, 1.0), true)
-	_draw_text(ui_text("WALLET") + "  " + str(coins) + " ◆", Vector2(0, 420), 22, Color(0.35, 0.9, 1.0), true)
-	var names := [ui_text("SKIN_VIOLET"), ui_text("SKIN_GOLD"), ui_text("SKIN_MATRIX")]
-	var prices := [100, 200, 300]
-	for i in range(3):
-		var rect: Rect2 = SHOP_ITEM_RECTS[i]
-		var skin_id := i + 4
-		var owned := unlocked_skins.has(skin_id)
-		draw_rect(rect, Color(0.06, 0.15, 0.25, 0.96), true)
-		draw_rect(rect, Color(0.22, 0.75, 0.95, 0.85), false, 2.0)
-		_draw_text(names[i], rect.position + Vector2(22, 44), 23, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18))
-		_draw_text(ui_text("OWNED") if owned else str(prices[i]) + " ◆", rect.position + Vector2(22, 82), 18, Color(0.4, 0.9, 1.0) if dark_theme else Color(0.04, 0.38, 0.62))
-		_draw_text(ui_text("EQUIPPED") if player_skin == skin_id else (ui_text("UNLOCKED") if owned else ui_text("BUY")), rect.position + Vector2(420, 66), 18, Color(0.85, 0.65, 1.0) if dark_theme else Color(0.30, 0.18, 0.55))
-	draw_rect(SHOP_SHIELD_RECT, Color(0.06, 0.15, 0.25, 0.96), true)
-	draw_rect(SHOP_SHIELD_RECT, Color(0.22, 0.75, 0.95, 0.85), false, 2.0)
-	_draw_text(ui_text("SHIELD_ITEM"), SHOP_SHIELD_RECT.position + Vector2(20, 38), 20, Color.WHITE if dark_theme else Color(0.03, 0.10, 0.18))
-	_draw_text(ui_text("SHIELD_PRICE") + " 75 ◆  •  " + str(shield_charges), SHOP_SHIELD_RECT.position + Vector2(20, 70), 17, Color(0.4, 0.9, 1.0))
+	_draw_text("VECTOR / CUSTOMIZE", Vector2(0, 340), 36, Color(0.55,0.9,1.0), true)
+	_draw_text("◆  " + str(coins), Vector2(0, 390), 22, Color(1.0,0.78,0.22), true)
+	var tab_names := ["SKINS","WORLDS","TRAILS","BURSTS","HUD"]
+	for i in range(5):
+		var tab: Rect2 = SHOP_TABS[i]
+		var active := shop_category == i
+		var fill := Color(0.08,0.32,0.48,0.98) if active else Color(0.035,0.09,0.16,0.96)
+		draw_rect(tab, fill, true)
+		draw_rect(tab, Color(0.22,0.85,1.0,0.95) if active else Color(0.18,0.36,0.5,0.8), false, 2.0, true)
+		_draw_text(tab_names[i], tab.position + Vector2(0,37), 15, Color.WHITE if active else Color(0.58,0.72,0.85), true, tab.position.x, tab.size.x)
+	var items := _shop_catalog(shop_category)
+	for slot in range(3):
+		var index := shop_page * 3 + slot
+		if index >= items.size(): continue
+		var item: Dictionary = items[index]
+		var rect: Rect2 = SHOP_ITEM_RECTS[slot]
+		var equipped := _shop_is_equipped(shop_category,index)
+		var owned := owned_cosmetics.has(str(item.id))
+		draw_rect(rect, Color(0.025,0.075,0.13,0.98), true)
+		draw_rect(rect, Color(0.25,0.85,1.0,0.95) if equipped else Color(0.14,0.38,0.54,0.85), false, 2.0, true)
+		var accent_colors := [Color(0.25,0.9,1.0),Color(1.0,0.48,0.12),Color(0.72,0.35,1.0),Color(0.2,1.0,0.55),Color(1.0,0.82,0.2),Color(1.0,0.3,0.58),Color(0.35,0.58,1.0),Color(0.9,0.95,1.0),Color(0.2,1.0,0.85),Color(1.0,0.55,0.25)]
+		var accent: Color = accent_colors[index]
+		draw_circle(rect.position + Vector2(76,70), 43.0, Color(accent.r,accent.g,accent.b,0.09))
+		draw_circle(rect.position + Vector2(76,70), 28.0, Color(accent.r,accent.g,accent.b,0.18))
+		draw_arc(rect.position + Vector2(76,70), 27.0, 0.0, TAU, 48, accent, 4.0, true)
+		draw_circle(rect.position + Vector2(76,70), 13.0, accent)
+		_draw_text(str(item.name), rect.position + Vector2(140,57), 23, Color.WHITE)
+		_draw_text("COLLECTION  /  " + str(index+1).pad_zeros(2), rect.position + Vector2(140,84), 13, Color(0.48,0.68,0.82))
+		var status := "EQUIPPED" if equipped else ("OWNED • TAP TO USE" if owned else str(item.price) + " ◆")
+		_draw_text(status, rect.position + Vector2(140,119), 17, Color(0.35,1.0,0.75) if owned else Color(1.0,0.78,0.22))
+	_draw_button(SHOP_PREV_RECT, "< PREV")
+	_draw_text(str(shop_page+1) + " / 4", Vector2(0,1040), 18, Color(0.65,0.78,0.9), true)
+	_draw_button(SHOP_NEXT_RECT, "NEXT >")
 	_draw_button(SHOP_HOME_RECT, ui_text("HOME"))
 
 func _award_score_crystals() -> void:
