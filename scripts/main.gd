@@ -1180,6 +1180,14 @@ func _shop_catalog(category: int) -> Array:
 		["Glass Burst","Firework","Electric Shatter","Pixel Dissolve","Nova Shock","Crystal Bloom","Plasma Wave","Star Scatter","Quantum Fracture","Solar Impact"],
 		["Minimal Cyan","Amber Glass","Violet Frame","Matrix HUD","Gold Elite","Rose Neon","Arctic UI","Holo Panels","Prism Display","Vector Prime"]
 	]
+	if language == "ru":
+		names = [
+			["Северное сияние","Солнечная вспышка","Кристалл пустоты","Зелёный импульс","Голографический дрон","Золотая комета","Розовая нова","Арктическая звезда","Квантовое кольцо","Призматическое сердце"],
+			["Киберсетка","Глубокий космос","Туманность","Магматическое ядро","Неоновый город","Матрица","Синтвейв","Ледяной разлом","Лунная пыль","Солнечный шторм"],
+			["Акваслед","Огненный след","Фиолетовая дуга","Изумрудный импульс","Золотые искры","Розовая пыль","Синяя комета","Призматическая лента","Ионный след","Солнечный шлейф"],
+			["Стеклянный взрыв","Фейерверк","Электроосколки","Пиксельное растворение","Ударная нова","Кристальный всплеск","Плазменная волна","Звёздный разлёт","Квантовый разлом","Солнечный удар"],
+			["Минимализм","Янтарное стекло","Фиолетовая рамка","Матрица HUD","Золотой элитный","Розовый неон","Арктический UI","Голографические панели","Призматический экран","Vector Prime"]
+		]
 	var prices := [180,220,260,300,350,420,480,550,650,800]
 	var items: Array = []
 	for i in range(10):
@@ -1222,7 +1230,7 @@ func _shop_purchase_or_equip(category: int, index: int) -> void:
 func _draw_shop() -> void:
 	_draw_text("VECTOR / CUSTOMIZE", Vector2(0, 340), 36, Color(0.55,0.9,1.0), true)
 	_draw_text("◆  " + str(coins), Vector2(0, 390), 22, Color(1.0,0.78,0.22), true)
-	var tab_names := ["SKINS","WORLDS","TRAILS","BURSTS","HUD"]
+	var tab_names := ["SKINS","WORLDS","TRAILS","BURSTS","HUD"] if language == "en" else ["СКИНЫ","МИРЫ","СЛЕДЫ","ВЗРЫВЫ","ИНТЕРФЕЙС"]
 	for i in range(5):
 		var tab: Rect2 = SHOP_TABS[i]
 		var active := shop_category == i
@@ -1247,12 +1255,12 @@ func _draw_shop() -> void:
 		draw_arc(rect.position + Vector2(76,70), 27.0, 0.0, TAU, 48, accent, 4.0, true)
 		draw_circle(rect.position + Vector2(76,70), 13.0, accent)
 		_draw_text(str(item.name), rect.position + Vector2(140,57), 23, Color.WHITE)
-		_draw_text("COLLECTION  /  " + str(index+1).pad_zeros(2), rect.position + Vector2(140,84), 13, Color(0.48,0.68,0.82))
-		var status := "EQUIPPED" if equipped else ("OWNED • TAP TO USE" if owned else str(item.price) + " ◆")
+		_draw_text(("COLLECTION  /  " if language == "en" else "КОЛЛЕКЦИЯ  /  ") + str(index+1).pad_zeros(2), rect.position + Vector2(140,84), 13, Color(0.48,0.68,0.82))
+		var status := ("EQUIPPED" if language == "en" else "ВЫБРАНО") if equipped else (("OWNED • TAP TO USE" if language == "en" else "КУПЛЕНО • НАЖМИ") if owned else str(item.price) + " ◆")
 		_draw_text(status, rect.position + Vector2(140,119), 17, Color(0.35,1.0,0.75) if owned else Color(1.0,0.78,0.22))
-	_draw_button(SHOP_PREV_RECT, "< PREV")
+	_draw_button(SHOP_PREV_RECT, "< " + ("PREV" if language == "en" else "НАЗАД"))
 	_draw_text(str(shop_page+1) + " / 4", Vector2(0,1040), 18, Color(0.65,0.78,0.9), true)
-	_draw_button(SHOP_NEXT_RECT, "NEXT >")
+	_draw_button(SHOP_NEXT_RECT, ("NEXT" if language == "en" else "ДАЛЕЕ") + " >")
 	_draw_button(SHOP_HOME_RECT, ui_text("HOME"))
 
 func _award_score_crystals() -> void:
